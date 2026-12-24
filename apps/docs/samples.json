@@ -1,0 +1,78 @@
+[
+  {
+    "body" : "This is a sample note. Change anything you like.\n\n## Things to try\n\n- [x] Open BetterNotes\n- [ ] Click the box on this line to tick it\n- [ ] Click **No Status** under the title and choose **Active**\n- [ ] Drag this note onto a status or tag in the sidebar\n- [ ] Press ⌘P and type `dal` to jump to a recipe\n- [ ] Press ⇧⌘F and search for `status:active`\n- [ ] Press ⌥⌘P to see the note and its preview side by side\n- [ ] ⌘-click three notes in the list to change them together\n- [ ] Press ⇧⌘D to hide the side panes, and again to bring them back\n\n## Good to know\n\nEvery note is a plain Markdown file and every notebook is a folder, so other apps can open them too.\n\nWhen you're done, right-click the **Samples** notebook and move it to the trash. To get these notes back, choose **Help › Add Sample Notes**.\n",
+    "path" : "Samples/Welcome to BetterNotes.md",
+    "pinned" : true,
+    "status" : "none",
+    "tags" : [
+      "start-here"
+    ]
+  },
+  {
+    "body" : "Press ⇧⌘P to switch between writing and preview.\n\n## Text\n\n**Bold** (⌘B), *italic* (⌘I), ~~struck out~~ (⇧⌘X), `code` (⌘E) and [a link](https://commonmark.org/help/) (⌘K).\n\n> A quote stands apart from the rest of the text.\n\n## Lists\n\n1. Numbers carry on when you press Return\n2. Tab moves an item in\n   - and bullets can sit inside\n\n- [x] A finished task\n- [ ] A task still to do\n\n## Code\n\n```swift\nfunc greet(_ name: String) -> String {\n    \"Hello, \\(name)\"\n}\n```\n\n## Tables\n\n| Shortcut | What it does |\n| -------- | ------------ |\n| ⌘N       | New note     |\n| ⌘P       | Quick Open   |\n| ⇧⌘F      | Search       |\n\n---\n\nPress ⇧⌘O to jump to a heading in a long note.\n",
+    "path" : "Samples/Markdown tour.md",
+    "pinned" : false,
+    "status" : "none",
+    "tags" : [
+      "start-here",
+      "markdown"
+    ]
+  },
+  {
+    "body" : "Goal: a home page that loads in under a second and says what we do in one sentence.\n\n## This week\n\n- [x] Collect feedback on the current page\n- [x] Sketch three layouts\n- [ ] Pick one and build a rough version\n- [ ] Test it on a slow phone\n\n## Decisions\n\n- One typeface, two weights.\n- No carousel. Hardly anyone goes past the first slide.\n",
+    "path" : "Samples/Work/Website redesign.md",
+    "pinned" : false,
+    "status" : "active",
+    "tags" : [
+      "design",
+      "web"
+    ]
+  },
+  {
+    "body" : "## Agreed\n\n- Ship small changes every week instead of one big release.\n- Keep Fridays free of meetings.\n\n## To do\n\n- [x] Share these notes\n- [x] Move the Friday call to Thursday\n",
+    "path" : "Samples/Work/Team meeting.md",
+    "pinned" : false,
+    "status" : "completed",
+    "tags" : [
+      "meeting"
+    ]
+  },
+  {
+    "body" : "A monthly email with three links and one tip.\n\nDropped because nobody had time to write it every month. Worth another look if that changes.\n",
+    "path" : "Samples/Work/Newsletter idea.md",
+    "pinned" : false,
+    "status" : "dropped",
+    "tags" : [
+      "writing"
+    ]
+  },
+  {
+    "body" : "On hold until the dates are fixed.\n\n## Places\n\n- Fushimi Inari, early, before the crowds\n- Arashiyama bamboo grove\n- Nishiki Market for lunch\n\n## Packing\n\n- [ ] Rain jacket\n- [ ] Comfortable shoes\n- [ ] Plug adapter\n",
+    "path" : "Samples/Travel/Kyoto in April.md",
+    "pinned" : false,
+    "status" : "onHold",
+    "tags" : [
+      "travel",
+      "japan"
+    ]
+  },
+  {
+    "body" : "Serves two. Takes about 30 minutes.\n\n## Ingredients\n\n- 150 g red lentils\n- 1 onion and 3 garlic cloves\n- 1 tsp cumin seeds\n- ½ tsp turmeric\n- Salt and lemon\n\n## Method\n\n1. Rinse the lentils and simmer them with the turmeric for 20 minutes.\n2. Fry the cumin, onion and garlic until golden.\n3. Stir everything together. Finish with salt and lemon.\n",
+    "path" : "Samples/Recipes/Weeknight dal.md",
+    "pinned" : false,
+    "status" : "none",
+    "tags" : [
+      "cooking",
+      "quick"
+    ]
+  },
+  {
+    "body" : "- [x] The Design of Everyday Things, Don Norman\n- [ ] A Pattern Language, Christopher Alexander\n- [ ] Thinking in Systems, Donella Meadows\n",
+    "path" : "Samples/Reading list.md",
+    "pinned" : false,
+    "status" : "active",
+    "tags" : [
+      "books"
+    ]
+  }
+]
