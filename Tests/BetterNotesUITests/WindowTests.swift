@@ -16,13 +16,15 @@ import Testing
         root = FileManager.default.temporaryDirectory.appending(path: "bn-ui-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         window = MainWindowController(
-            library: LibraryModel(folder: NotesFolder(url: root, createIfMissing: false)), remembersLayout: false)
+            library: LibraryModel(folder: NotesFolder(url: root, createIfMissing: false),
+                indexFile: root.appendingPathExtension("sqlite")), remembersLayout: false)
         window.window?.layoutIfNeeded()
     }
 
     deinit {
         chmod(root.path, 0o755)
         try? FileManager.default.removeItem(at: root)
+        for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: root.path + ".sqlite" + suffix) }
     }
 
     func write(_ text: String, to name: String) throws {
@@ -229,5 +231,48 @@ import Testing
         await window.library.refresh()
         #expect(window.library.problem?.contains("Can't read the notes folder") == true)
         #expect(window.list.notes.count == 1)
+    }
+
+    func search(_ text: String) {
+        window.list.searchField.stringValue = text
+        window.list.searchField.sendAction(window.list.searchField.action, to: window.list.searchField.target)
+    }
+
+    @Test func searchesAsYouType() async throws {
+        try write("Trains to Kyoto leave hourly", to: "Travel/Trip.md")
+        try write("Nothing here", to: "Other.md")
+        try write("---\ntags: [kyoto]\n---\n\nTagged", to: "Work/Tagged.md")
+        await window.library.refresh()
+        window.sidebar.outline.selectRowIndexes([1], byExtendingSelection: false)
+
+        search("kyo")
+        #expect(await eventually { Set(window.list.notes.map(\.title)) == ["Trip", "Tagged"] })
+        #expect(window.sidebar.outline.selectedRow == -1)
+
+        let row = try #require(window.list.notes.firstIndex { $0.title == "Trip" })
+        let cell = window.list.tableView(window.list.table, viewFor: nil, row: row)
+        let texts = cell?.subviews.compactMap { ($0 as? NSTextField)?.stringValue } ?? []
+        #expect(texts.contains("Trains to Kyoto leave hourly"))
+
+        // This note is already open, so choosing it doesn't change the selection.
+        #expect(window.list.table.selectedRow == row)
+        window.list.table.sendAction(window.list.table.action, to: window.list.table.target)
+        #expect((editor.textView.string as NSString).substring(with: editor.textView.selectedRange()) == "Kyo")
+
+        search("nothing-matches-this")
+        #expect(await eventually { window.list.notes.isEmpty && !window.list.empty.isHidden })
+
+        search("")
+        #expect(window.sidebar.outline.selectedRow == 1)
+        #expect(window.list.notes.count == 1)
+    }
+
+    @Test func aNewNoteCanBeFoundWithoutRestarting() async throws {
+        window.start()
+        window.newNote(nil)
+        setTitle("Plan")
+        type("zebra crossing")
+        search("zebr")
+        #expect(await eventually { window.list.notes.map(\.title) == ["Plan"] })
     }
 }

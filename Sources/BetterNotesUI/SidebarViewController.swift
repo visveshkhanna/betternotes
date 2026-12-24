@@ -16,6 +16,15 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     private var notebooks: Set<NotebookPath>?
     private var expanded: Set<NotebookPath> = []
     private var isUpdating = false
+    /// While searching all notes, no notebook is highlighted.
+    var isMuted = false {
+        didSet {
+            guard isMuted != oldValue else { return }
+            isUpdating = true
+            if isMuted { outline.deselectAll(nil) } else { select(selection) }
+            isUpdating = false
+        }
+    }
 
     override func loadView() {
         outline.addTableColumn(NSTableColumn(identifier: .init("name")))
@@ -70,10 +79,11 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             if case .notebook(let notebook) = item, notebooks?.contains(notebook) == true { return true }
             return false
         }
+        selection = item
+        guard !isMuted else { return true }
         isUpdating = true
         outline.selectRowIndexes([row], byExtendingSelection: false)
         isUpdating = false
-        selection = item
         return true
     }
 
@@ -124,8 +134,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
-        guard !isUpdating, let node = outline.item(atRow: outline.selectedRow) as? Node, node.item != selection
-        else { return }
+        guard !isUpdating, let node = outline.item(atRow: outline.selectedRow) as? Node,
+              node.item != selection || isMuted else { return }
         selection = node.item
         onSelect(node.item)
     }

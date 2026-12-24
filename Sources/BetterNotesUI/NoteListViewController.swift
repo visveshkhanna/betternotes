@@ -1,12 +1,16 @@
 import AppKit
 import BetterNotesCore
 
-final class NoteListViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+final class NoteListViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     var onSelect: (NotePath) -> Void = { _ in }
+    var onSearch: (String) -> Void = { _ in }
+    /// The part of a note to show while searching. Asked only for rows on screen.
+    var excerpt: (NoteSummary) -> NSAttributedString? = { _ in nil }
     private(set) var notes: [NoteSummary] = []
 
     let table = NoteTable()
     let empty = EmptyLabel()
+    let searchField = NSSearchField()
     private var isUpdating = false
 
     override func loadView() {
@@ -16,15 +20,27 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
         table.rowHeight = 74
         table.dataSource = self
         table.delegate = self
+        table.target = self
+        table.action = #selector(openSelected(_:))
         table.setAccessibilityLabel("Notes")
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
+        searchField.placeholderString = "Search all notes"
+        searchField.sendsSearchStringImmediately = true
+        searchField.target = self
+        searchField.action = #selector(searchChanged(_:))
+        searchField.delegate = self
         view = NSView()
+        searchField.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(searchField)
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
         NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: view.topAnchor),
+            searchField.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 2),
+            searchField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            searchField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            scroll.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 4),
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -32,16 +48,38 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
         empty.center(in: view)
     }
 
-    func show(_ newNotes: [NoteSummary], selected: NotePath?, emptyMessage: String) {
+    @objc private func searchChanged(_ sender: Any?) { onSearch(searchField.stringValue) }
+
+    func clearSearch() {
+        searchField.stringValue = ""
+        onSearch("")
+    }
+
+    /// Down and Return move from the search field into the results.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.moveDown(_:)) || selector == #selector(NSResponder.insertNewline(_:)),
+              !notes.isEmpty else { return false }
+        view.window?.makeFirstResponder(table)
+        if table.selectedRow < 0 {
+            table.selectRowIndexes([0], byExtendingSelection: false)
+        } else {
+            openSelected(nil)
+        }
+        return true
+    }
+
+    func show(
+        _ newNotes: [NoteSummary], selected: NotePath?, emptyMessage: String, refreshesExcerpts: Bool = false
+    ) {
         empty.stringValue = emptyMessage
         empty.isHidden = !newNotes.isEmpty
         let old = notes
         notes = newNotes
         isUpdating = true
-        if old.map(\.path) == newNotes.map(\.path) {
+        if !refreshesExcerpts, old.count == newNotes.count, zip(old, newNotes).allSatisfy({ $0 === $1 || $0.path == $1.path }) {
             // Typical while typing: one row's preview changed and nothing moved.
-            table.reloadData(
-                forRowIndexes: IndexSet(old.indices.filter { old[$0] != newNotes[$0] }), columnIndexes: [0])
+            let changed = IndexSet(old.indices.filter { old[$0] !== newNotes[$0] })
+            if !changed.isEmpty { table.reloadData(forRowIndexes: changed, columnIndexes: [0]) }
         } else {
             table.reloadData()
         }
@@ -59,6 +97,12 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
         table.scrollRowToVisible(row)
     }
 
+    /// Reports the selected note again, so that choosing the open note still jumps to the search match.
+    @objc private func openSelected(_ sender: Any?) {
+        guard notes.indices.contains(table.selectedRow) else { return }
+        onSelect(notes[table.selectedRow].path)
+    }
+
     /// The note to show once this one leaves the list.
     func neighbor(of path: NotePath) -> NotePath? {
         guard let row = notes.firstIndex(where: { $0.path == path }) else { return nil }
@@ -70,13 +114,12 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let cell = table.makeView(withIdentifier: NoteCell.id, owner: nil) as? NoteCell ?? NoteCell()
-        cell.show(notes[row])
+        cell.show(notes[row], excerpt: excerpt(notes[row]))
         return cell
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard !isUpdating else { return }
-        if notes.indices.contains(table.selectedRow) { onSelect(notes[table.selectedRow].path) }
+        if !isUpdating { openSelected(nil) }
     }
 }
 
@@ -136,9 +179,13 @@ final class NoteCell: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError("Built in code") }
 
-    func show(_ note: NoteSummary) {
+    func show(_ note: NoteSummary, excerpt: NSAttributedString?) {
         title.stringValue = note.title
-        preview.stringValue = note.preview.isEmpty ? "No text yet" : note.preview
+        if let excerpt {
+            preview.attributedStringValue = excerpt
+        } else {
+            preview.stringValue = note.preview.isEmpty ? "No text yet" : note.preview
+        }
         pin.isHidden = !note.pinned
         let calendar = Calendar.current
         detail.stringValue = calendar.isDateInToday(note.modified)

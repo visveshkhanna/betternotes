@@ -8,19 +8,21 @@ public struct FileSignature: Equatable, Sendable {
     let modifiedNanoseconds: Int
     let changedSeconds: Int
     let changedNanoseconds: Int
+}
 
+extension FileSignature {
     init(_ info: stat) {
-        fileNumber = info.st_ino
-        size = info.st_size
-        modifiedSeconds = info.st_mtimespec.tv_sec
-        modifiedNanoseconds = info.st_mtimespec.tv_nsec
-        changedSeconds = info.st_ctimespec.tv_sec
-        changedNanoseconds = info.st_ctimespec.tv_nsec
+        self.init(
+            fileNumber: info.st_ino, size: info.st_size,
+            modifiedSeconds: info.st_mtimespec.tv_sec, modifiedNanoseconds: info.st_mtimespec.tv_nsec,
+            changedSeconds: info.st_ctimespec.tv_sec, changedNanoseconds: info.st_ctimespec.tv_nsec)
     }
 }
 
 /// What the note list needs to know about a note.
-public struct NoteSummary: Equatable, Sendable {
+///
+/// A class, because lists of thousands are copied and compared often and most entries never change.
+public final class NoteSummary: Equatable, Sendable {
     public let path: NotePath
     public let title: String
     public let preview: String
@@ -33,22 +35,44 @@ public struct NoteSummary: Equatable, Sendable {
     public let tasksTotal: Int
     public let signature: FileSignature
 
+    init(
+        path: NotePath, title: String, preview: String, tags: [String], status: NoteStatus, pinned: Bool,
+        created: Date, modified: Date, tasksDone: Int, tasksTotal: Int, signature: FileSignature
+    ) {
+        self.path = path
+        self.title = title
+        self.preview = preview
+        self.tags = tags
+        self.status = status
+        self.pinned = pinned
+        self.created = created
+        self.modified = modified
+        self.tasksDone = tasksDone
+        self.tasksTotal = tasksTotal
+        self.signature = signature
+    }
+
     /// `text` is nil when the file can't be read as text. It is still listed, so it doesn't seem lost.
-    init(path: NotePath, text: String?, info: stat) {
+    convenience init(path: NotePath, text: String?, info: stat) {
         let document = NoteDocument(text: text ?? "")
         let digest = BodyDigest(document.body)
-        self.path = path
-        title = document.header.title ?? path.stem
-        preview = text == nil ? "Can't be read as text" : digest.preview
-        tags = document.header.tags
-        status = document.header.status
-        pinned = document.header.pinned
-        created = document.header.created ?? Date(timeIntervalSince1970: Double(info.st_birthtimespec.tv_sec))
-        modified = Date(timeIntervalSince1970:
-            Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000)
-        tasksDone = digest.tasksDone
-        tasksTotal = digest.tasksTotal
-        signature = FileSignature(info)
+        self.init(
+            path: path,
+            title: document.header.title ?? path.stem,
+            preview: text == nil ? "Can't be read as text" : digest.preview,
+            tags: document.header.tags,
+            status: document.header.status,
+            pinned: document.header.pinned,
+            created: document.header.created ?? Date(timeIntervalSince1970: Double(info.st_birthtimespec.tv_sec)),
+            modified: Date(timeIntervalSince1970:
+                Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000),
+            tasksDone: digest.tasksDone,
+            tasksTotal: digest.tasksTotal,
+            signature: FileSignature(info))
+    }
+
+    public static func == (a: NoteSummary, b: NoteSummary) -> Bool {
+        a === b || (a.path == b.path && a.signature == b.signature && a.title == b.title)
     }
 }
 

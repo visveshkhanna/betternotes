@@ -10,6 +10,7 @@ let package = Package(
         .target(name: "BetterNotesCore"),
         .target(name: "BetterNotesUI", dependencies: ["BetterNotesCore"]),
         .executableTarget(name: "BetterNotes", dependencies: ["BetterNotesUI"]),
+        .executableTarget(name: "BetterNotesBench", dependencies: ["BetterNotesCore"]),
         .testTarget(name: "BetterNotesCoreTests", dependencies: ["BetterNotesCore"]),
         .testTarget(name: "BetterNotesUITests", dependencies: ["BetterNotesUI"]),
     ]

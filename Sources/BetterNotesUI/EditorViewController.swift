@@ -123,6 +123,20 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
         return true
     }
 
+    /// Scrolls to the first of these words and flashes it.
+    func reveal(_ words: [String]) {
+        let text = textView.string
+        guard let match = SearchMatch.first(of: words, in: text) else { return }
+        let range = NSRange(match, in: text)
+        textView.setSelectedRange(range)
+        textView.scrollRangeToVisible(range)
+        // Wait for the scroll to be laid out, or the flash appears in the wrong place.
+        DispatchQueue.main.async { [weak textView] in
+            guard let textView, textView.selectedRange() == range else { return }
+            textView.showFindIndicator(for: range)
+        }
+    }
+
     func focusTitle() {
         view.window?.makeFirstResponder(titleField)
         titleField.currentEditor()?.selectAll(nil)

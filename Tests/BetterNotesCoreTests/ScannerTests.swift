@@ -15,7 +15,7 @@ import Testing
         try FileManager.default.createDirectory(
             at: library.store.root.appending(path: "Empty"), withIntermediateDirectories: true)
 
-        let snapshot = try await NoteScanner(store: library.store).scan()
+        let snapshot = try await NoteScanner(store: library.store, indexFile: library.indexFile).scan()
         #expect(Set(snapshot.notes.keys) == [note("A/B/one.md"), note("two.md"), note("A/old.md", in: .trash)])
         #expect(Set(snapshot.notebooks.map(\.relativePath)) == ["A", "A/B", "Empty"])
         let one = try #require(snapshot.notes[note("A/B/one.md")])
@@ -27,7 +27,7 @@ import Testing
 
     @Test func noticesChangesOfTheSameSize() async throws {
         try library.write("aaa", to: "a.md")
-        let scanner = NoteScanner(store: library.store)
+        let scanner = NoteScanner(store: library.store, indexFile: library.indexFile)
         _ = try await scanner.scan()
         try library.write("bbb", to: "a.md")
         #expect(try await scanner.scan().notes[note("a.md")]?.preview == "bbb")
@@ -37,11 +37,12 @@ import Testing
 
     @Test func listsUnreadableFilesInsteadOfHidingThem() async throws {
         try Data([0xFF, 0xFE]).write(to: library.store.root.appending(path: "bad.md"))
-        #expect(try await NoteScanner(store: library.store).scan().notes[note("bad.md")]?.title == "bad")
+        #expect(try await NoteScanner(store: library.store, indexFile: library.indexFile).scan().notes[note("bad.md")]?.title == "bad")
     }
 
     @Test func aMissingFolderIsAnErrorNotAnEmptyLibrary() async throws {
-        let scanner = NoteScanner(store: NoteStore(root: library.store.root.appending(path: "nowhere")))
+        let scanner = NoteScanner(
+            store: NoteStore(root: library.store.root.appending(path: "nowhere")), indexFile: library.indexFile)
         await #expect(throws: NoteStoreError.self) { try await scanner.scan() }
     }
 
@@ -54,7 +55,7 @@ import Testing
 
     @Test func watcherReportsAChange() async throws {
         let (changes, continuation) = AsyncStream<Void>.makeStream()
-        let watcher = try #require(FolderWatcher(folder: library.store.root) { continuation.yield() })
+        let watcher = try #require(FolderWatcher(folder: library.store.root) { _ in continuation.yield() })
         try library.write("new", to: "Sub/a.md")
         let noticed = await withTaskGroup(of: Bool.self) { group in
             group.addTask { for await _ in changes { return true }; return false }
