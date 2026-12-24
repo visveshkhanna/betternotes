@@ -299,8 +299,8 @@ import Testing
         window.list.table.selectRowIndexes(
             [try #require(window.list.notes.firstIndex { $0.title == "a" })], byExtendingSelection: false)
 
-        editor.metadata.status.selectItem(withTitle: "On Hold")
-        editor.metadata.status.sendAction(editor.metadata.status.action, to: editor.metadata.status.target)
+        window.setStatus(try #require(editor.metadata.status.choices.items.first { $0.title == "On Hold" }))
+        #expect(editor.metadata.status.title == "On Hold")
         editor.metadata.pin.performClick(nil)
         editor.metadata.tags.objectValue = ["#swift", "ideas", "swift", " "]
         editor.metadata.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification))
@@ -672,5 +672,28 @@ import Testing
         #expect(editor.session?.header.tags == ["x"])
         #expect(editor.session?.header.pinned == false)
         #expect(try text("Work/Plan.md") == "new body")
+    }
+
+    @Test func statusesAreListedBeforeAnyNoteHasOne() async throws {
+        try write("one", to: "a.md")
+        try write("two", to: "b.md")
+        await window.library.refresh()
+        choose(.status(.active))
+        #expect(window.list.empty.text == "No notes are active")
+        #expect(!window.list.empty.isHidden)
+        #expect(editor.session == nil)
+
+        // Dragging notes onto a status or tag sets it and leaves them where they are.
+        choose(.allNotes)
+        select("a")
+        type("unsaved ")
+        window.drop([.note(NotePath("a.md")!), .note(NotePath("b.md")!)], on: .status(.active))
+        #expect(try raw("a.md") == "---\nstatus: active\n---\n\nunsaved one")
+        #expect(try raw("b.md") == "---\nstatus: active\n---\n\ntwo")
+        await window.library.refresh()
+        choose(.status(.active))
+        #expect(window.list.notes.count == 2)
+        #expect(window.list.empty.isHidden)
+        #expect(editor.metadata.status.title == "Active")
     }
 }

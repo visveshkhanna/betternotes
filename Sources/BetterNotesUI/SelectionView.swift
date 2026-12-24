@@ -21,7 +21,8 @@ final class SelectionView: NSStackView, NSTextFieldDelegate {
         heading.font = Theme.titleFont
         heading.textColor = Theme.ink
         for (button, title) in [(move, "Move to"), (status, "Status")] {
-            button.isBordered = true
+            button.bezelStyle = .push
+            button.showsBorderOnlyWhileMouseInside = false
             button.title = title
         }
         status.choices.items = makeStatusItems()

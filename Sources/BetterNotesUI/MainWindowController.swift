@@ -46,6 +46,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         window.title = "BetterNotes"
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
+        // Also shows around the sidebar, so it matches the list beside it.
+        window.backgroundColor = Theme.list
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.minSize = NSSize(width: 830, height: 420)
@@ -87,6 +89,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
             showList()
         }
         editor.metadata.notebook.choices.delegate = self
+        editor.metadata.status.choices.items = makeStatusItems()
         editor.several.move.choices.delegate = self
         editor.several.onTags = { [weak self] new in
             self?.changeHeaders { $0.tags += new.filter { [tags = $0.tags] in !tags.contains($0) } }
@@ -127,10 +130,29 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         window?.subtitle = !library.hasScanned && notes.isEmpty ? "" : notes.count == 1 ? "1 note" : "\(notes.count.formatted()) notes"
         list.showsCreationDate = library.order == .created && !isSearching
         if selectFirst, !notes.contains(where: { $0.path == selected }) { open(firstNote(in: notes)) }
-        let emptyMessage = library.problem ?? (
-            isSearching ? "No notes match." : !library.hasScanned ? "" :
-            sidebar.selection == .trash ? "The trash is empty." : "No notes here yet.")
-        list.show(notes, selected: targets, emptyMessage: emptyMessage, refreshesExcerpts: refreshesExcerpts)
+        if notes.isEmpty { explainEmptyList(isSearching: isSearching) }
+        editor.emptyMessage = notes.isEmpty ? "" : "Select a note, or press ⌘N to write one."
+        list.show(notes, selected: targets, refreshesExcerpts: refreshesExcerpts)
+    }
+
+    private func explainEmptyList(isSearching: Bool) {
+        let empty = list.empty
+        if let problem = library.problem { return empty.show(problem, symbol: "exclamationmark.triangle") }
+        if isSearching {
+            return empty.show("No notes match", hint: "Check the spelling, or try fewer words.", symbol: "magnifyingglass")
+        }
+        guard library.hasScanned else { return empty.show("") }
+        switch sidebar.selection {
+        case .allNotes: empty.show("No notes yet", hint: "Press ⌘N to write the first one.", symbol: "note.text")
+        case .notebook: empty.show("This notebook is empty", hint: "Press ⌘N to write a note in it, or drag notes here.", symbol: "folder")
+        case .tag: empty.show("No notes with this tag", symbol: "tag")
+        case .trash: empty.show("Trash is empty", symbol: "trash")
+        case .status(let status):
+            empty.show(
+                "No notes are \(status.label.lowercased())",
+                hint: "Drag a note onto “\(status.label)” in the sidebar, or choose a status under the note's title.",
+                symbol: "circle.dashed")
+        }
     }
 
     /// At launch, the note that was open last time. Otherwise the first in the list.
@@ -215,10 +237,13 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         if let problem { throw problem }
     }
 
-    private func changeHeaders(_ change: (inout FrontMatter) -> Void) {
-        if several.isEmpty { return editor.changeHeader(change) }
-        guard several.allSatisfy({ $0.area == .library }) else { return }
-        report { try forEach(several) { try library.store.changeHeader(of: $0, change) } }
+    private func changeHeaders(_ change: (inout FrontMatter) -> Void) { changeHeaders(of: targets, change) }
+
+    private func changeHeaders(of paths: [NotePath], _ change: (inout FrontMatter) -> Void) {
+        // The open note may have unsaved text, so the editor changes that one.
+        if let selected, paths == [selected] { return editor.changeHeader(change) }
+        guard paths.allSatisfy({ $0.area == .library }), let paths = settled(paths) else { return }
+        report { try forEach(paths) { try library.store.changeHeader(of: $0, change) } }
     }
 
     // MARK: Search
@@ -471,6 +496,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         case (.note, .notebook(let notebook)): move(notes, to: notebook)
         case (.note, .allNotes): move(notes, to: .root)
         case (.note, .trash): trash(notes)
+        case (.note, .status(let status)): changeHeaders(of: notes) { $0.status = status }
+        case (.note, .tag(let tag)): changeHeaders(of: notes) { if !$0.tags.contains(tag) { $0.tags.append(tag) } }
         case (.notebook(let path), .notebook(let parent)):
             relocate(path) { try library.store.moveNotebook(path, to: parent) }
         case (.notebook(let path), .allNotes): relocate(path) { try library.store.moveNotebook(path, to: .root) }

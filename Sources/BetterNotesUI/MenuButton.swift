@@ -1,6 +1,6 @@
 import AppKit
 
-/// Plain text with a small arrow. Clicking it opens a menu, whose delegate can fill it at that moment.
+/// Plain text that looks like a button under the pointer. Clicking it opens a menu, whose delegate can fill it at that moment.
 final class MenuButton: NSButton {
     let choices = NSMenu()
 
@@ -8,7 +8,8 @@ final class MenuButton: NSButton {
         self.init(title: "", target: nil, action: nil)
         target = self
         action = #selector(openMenu(_:))
-        isBordered = false
+        bezelStyle = .accessoryBarAction
+        showsBorderOnlyWhileMouseInside = true
         font = .systemFont(ofSize: 12)
         image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         symbolConfiguration = .init(pointSize: 11, weight: .regular)
