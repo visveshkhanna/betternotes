@@ -171,4 +171,12 @@ import Testing
         #expect(MarkdownEditing.linkAddress(in: "go https://a.b/c.", at: 6) == "https://a.b/c")
         #expect(MarkdownEditing.linkAddress(in: "nothing", at: 2) == nil)
     }
+
+    @Test func findsHeadingsOutsideCode() {
+        let text = "# One #\n#not\n```\n# code\n```\n  ### C# notes\n####### seven\n## Émile 🎉 ##\n## C#" as NSString
+        let headings = MarkdownEditing.headings(in: text)
+        #expect(headings.map(\.title) == ["One", "C# notes", "Émile 🎉", "C#"])
+        #expect(headings.map(\.level) == [1, 3, 2, 2])
+        #expect(headings.allSatisfy { text.substring(from: $0.location).trimmingCharacters(in: .whitespaces).hasPrefix("#") })
+    }
 }

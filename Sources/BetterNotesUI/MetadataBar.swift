@@ -1,13 +1,14 @@
 import AppKit
 import BetterNotesCore
 
-/// The row under the title: status, pin and tags.
+/// The row under the title: notebook, status, pin and tags.
 final class MetadataBar: NSStackView, NSTokenFieldDelegate {
     var onStatus: (NoteStatus) -> Void = { _ in }
     var onPin: () -> Void = {}
     var onTags: ([String]) -> Void = { _ in }
     var knownTags: () -> [String] = { [] }
 
+    let notebook = MenuButton(symbol: "folder", label: "Notebook")
     let status = NSPopUpButton(frame: .zero, pullsDown: false)
     let pin = NSButton(image: NSImage(systemSymbolName: "pin", accessibilityDescription: "Pin")!, target: nil, action: nil)
     let tags = NSTokenField()
@@ -43,13 +44,20 @@ final class MetadataBar: NSStackView, NSTokenFieldDelegate {
         tags.setContentHuggingPriority(.defaultLow, for: .horizontal)
         tags.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        setViews([status, pin, tags], in: .leading)
+        notebook.toolTip = "Move to another notebook"
+        notebook.widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
+        notebook.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+
+        setViews([notebook, status, pin, tags], in: .leading)
         setHuggingPriority(.defaultLow, for: .horizontal)
     }
 
     required init?(coder: NSCoder) { fatalError("Built in code") }
 
-    func show(_ header: FrontMatter, isEditable: Bool) {
+    func show(_ header: FrontMatter, in path: NotePath) {
+        let isEditable = path.area == .library
+        notebook.title = path.notebook == .root ? "No Notebook" : path.notebook.components.joined(separator: " › ")
+        notebook.isEnabled = isEditable
         status.selectItem(at: NoteStatus.allCases.firstIndex(of: header.status) ?? 0)
         status.isEnabled = isEditable
         pin.state = header.pinned ? .on : .off
@@ -67,8 +75,12 @@ final class MetadataBar: NSStackView, NSTokenFieldDelegate {
         let entered = (tags.objectValue as? [String]) ?? [tags.stringValue]
         var seen = Set<String>()
         return entered
-            .map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).drop { $0 == "#" }) }
+            .map(Self.cleanTag)
             .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    static func cleanTag(_ text: some StringProtocol) -> String {
+        String(text.trimmingCharacters(in: .whitespacesAndNewlines).drop { $0 == "#" })
     }
 
     @objc private func statusChosen(_ sender: Any?) { onStatus(NoteStatus.allCases[status.indexOfSelectedItem]) }

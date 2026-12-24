@@ -4,7 +4,7 @@ import BetterNotesCore
 final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSTextFieldDelegate {
     var onSelect: (SidebarItem) -> Void = { _ in }
     var onRename: (NotebookPath, String) -> Void = { _, _ in }
-    var onDrop: (DragItem, SidebarItem) -> Void = { _, _ in }
+    var onDrop: ([DragItem], SidebarItem) -> Void = { _, _ in }
     private(set) var selection = SidebarItem.allNotes
 
     private final class Node {
@@ -23,6 +23,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         var notebooks: Set<NotebookPath>
         var statuses: Set<NoteStatus>
         var tags: [String]
+        var counts: NoteCounts
     }
 
     let outline = NSOutlineView()
@@ -74,7 +75,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     func show(_ snapshot: LibrarySnapshot) {
         let new = Contents(
-            notebooks: snapshot.notebooks, statuses: snapshot.statuses.subtracting([.none]), tags: snapshot.tags)
+            notebooks: snapshot.notebooks, statuses: snapshot.statuses.subtracting([.none]), tags: snapshot.tags,
+            counts: snapshot.counts)
         // Rebuilding would end a rename in progress, so wait until it's done.
         waiting = isRenaming ? snapshot : nil
         guard new != contents, !isRenaming else { return }
@@ -94,8 +96,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         func section(_ title: String, _ children: [Node]) -> [Node] {
             children.isEmpty ? [] : [Node(.heading(title), children)]
         }
-        roots = [Node(.item(.allNotes)), Node(.item(.trash))]
-            + section("Notebooks", top)
+        // Notebooks are always listed, because that heading has the button for adding one.
+        roots = [Node(.item(.allNotes)), Node(.item(.trash)), Node(.heading("Notebooks"), top)]
             + section("Status", NoteStatus.allCases.filter(new.statuses.contains).map { Node(.item(.status($0))) })
             + section("Tags", new.tags.map { Node(.item(.tag($0))) })
 
@@ -187,29 +189,22 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     func outlineView(_ outlineView: NSOutlineView, viewFor column: NSTableColumn?, item: Any) -> NSView? {
         let node = item as! Node
-        let id = NSUserInterfaceItemIdentifier(node.item == nil ? "heading" : "item")
-        let cell = outline.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? makeCell(id)
+        let id = NSUserInterfaceItemIdentifier(
+            node.item != nil ? "item" : node.content == .heading("Notebooks") ? "notebooks" : "heading")
+        let cell = outline.makeView(withIdentifier: id, owner: nil) as? SidebarCell ?? makeCell(id)
         cell.textField?.isEditable = node.notebook != nil
         guard let item = node.item else {
             if case .heading(let title) = node.content { cell.textField?.stringValue = title }
             return cell
         }
-        let (name, image): (String, NSImage?) = switch item {
-        case .allNotes: ("All Notes", symbol("note.text"))
-        case .trash: ("Trash", symbol("trash"))
-        case .notebook(let notebook): (notebook.name, symbol("folder"))
-        case .status(let status): (status.label, status.image)
-        case .tag(let tag): (tag, symbol("tag"))
-        }
-        cell.textField?.stringValue = name
-        cell.imageView?.image = image
+        cell.textField?.stringValue = item.name
+        cell.imageView?.image = item.image
+        cell.show(count: contents?.counts.count(of: item) ?? 0)
         return cell
     }
 
-    private func symbol(_ name: String) -> NSImage? { NSImage(systemSymbolName: name, accessibilityDescription: nil) }
-
-    private func makeCell(_ id: NSUserInterfaceItemIdentifier) -> NSTableCellView {
-        let cell = NSTableCellView()
+    private func makeCell(_ id: NSUserInterfaceItemIdentifier) -> SidebarCell {
+        let cell = SidebarCell()
         cell.identifier = id
         let label = NSTextField(labelWithString: "")
         label.lineBreakMode = .byTruncatingTail
@@ -230,9 +225,30 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             ])
             leading = image.trailingAnchor
         }
+        let trailing: NSView
+        if id.rawValue == "notebooks" {
+            let add = NSButton(
+                image: NSImage(systemSymbolName: "plus", accessibilityDescription: "New Notebook")!,
+                target: nil, action: #selector(MainWindowController.newNotebook(_:)))
+            add.isBordered = false
+            add.symbolConfiguration = .init(pointSize: 11, weight: .medium)
+            add.contentTintColor = .secondaryLabelColor
+            add.toolTip = "New Notebook (⇧⌘N)"
+            trailing = add
+        } else {
+            trailing = cell.count
+        }
+        trailing.translatesAutoresizingMaskIntoConstraints = false
+        trailing.setContentCompressionResistancePriority(.required, for: .horizontal)
+        trailing.setContentHuggingPriority(.required, for: .horizontal)
+        cell.addSubview(trailing)
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
         NSLayoutConstraint.activate([
+            trailing.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+            trailing.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             label.leadingAnchor.constraint(equalTo: leading, constant: id.rawValue == "item" ? 6 : 2),
-            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
+            label.trailingAnchor.constraint(equalTo: trailing.leadingAnchor, constant: -6),
             label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
@@ -275,7 +291,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     func outlineView(
         _ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?, proposedChildIndex index: Int
     ) -> NSDragOperation {
-        guard let dragged = DragItem(info.draggingPasteboard), dropTarget(dragged, item as? Node) != nil else { return [] }
+        guard !drops(info, on: item).isEmpty else { return [] }
         // Order is always alphabetical, so drop on things and not between them.
         outline.setDropItem(item, dropChildIndex: NSOutlineViewDropOnItemIndex)
         return .move
@@ -284,9 +300,61 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     func outlineView(
         _ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int
     ) -> Bool {
-        guard let dragged = DragItem(info.draggingPasteboard), let target = dropTarget(dragged, item as? Node)
-        else { return false }
-        onDrop(dragged, target)
+        let drops = drops(info, on: item)
+        guard let target = drops.first?.target else { return false }
+        onDrop(drops.map(\.dragged), target)
         return true
+    }
+
+    private func drops(_ info: NSDraggingInfo, on item: Any?) -> [(dragged: DragItem, target: SidebarItem)] {
+        DragItem.all(on: info.draggingPasteboard).compactMap { dragged in
+            dropTarget(dragged, item as? Node).map { (dragged, $0) }
+        }
+    }
+}
+
+private final class SidebarCell: NSTableCellView {
+    let count = NSTextField(labelWithString: "")
+
+    func show(count number: Int) {
+        count.stringValue = number == 0 ? "" : number.formatted()
+        count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        count.textColor = .tertiaryLabelColor
+        count.setAccessibilityLabel(number == 1 ? "1 note" : "\(number) notes")
+    }
+}
+
+extension SidebarItem {
+    var name: String {
+        switch self {
+        case .allNotes: "All Notes"
+        case .trash: "Trash"
+        case .notebook(let notebook): notebook.name
+        case .status(let status): status.label
+        case .tag(let tag): tag
+        }
+    }
+
+    var image: NSImage? {
+        if case .status(let status) = self { return status.image }
+        let symbol = switch self {
+        case .allNotes: "note.text"
+        case .trash: "trash"
+        case .notebook: "folder"
+        case .status, .tag: "tag"
+        }
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    }
+}
+
+private extension NoteCounts {
+    func count(of item: SidebarItem) -> Int {
+        switch item {
+        case .allNotes: library
+        case .trash: trash
+        case .notebook(let notebook): notebooks[notebook] ?? 0
+        case .status(let status): statuses[status] ?? 0
+        case .tag(let tag): tags[tag] ?? 0
+        }
     }
 }

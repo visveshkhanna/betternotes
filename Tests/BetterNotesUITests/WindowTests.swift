@@ -338,7 +338,7 @@ import Testing
         window.list.table.selectRowIndexes(
             [try #require(window.list.notes.firstIndex { $0.path == NotePath("Plan.md") })], byExtendingSelection: false)
         type("unsaved ")
-        window.drop(.note(NotePath("Plan.md")!), on: .notebook(notebook("Work")))
+        window.drop([.note(NotePath("Plan.md")!)], on: .notebook(notebook("Work")))
         #expect(window.selected == NotePath("Work/Plan 2.md"))
         #expect(editor.titleField.stringValue == "Plan")
         #expect(try text("Work/Plan 2.md") == "unsaved body")
@@ -374,7 +374,7 @@ import Testing
         try write("x", to: "Home/b.md")
         await window.library.refresh()
         choose(.notebook(notebook("Work")))
-        window.drop(.notebook(notebook("Work")), on: .notebook(notebook("Home")))
+        window.drop([.notebook(notebook("Work"))], on: .notebook(notebook("Home")))
         #expect(fileNames == ["Home/Work/a.md", "Home/b.md"])
         #expect(throws: NoteStoreError.self) { try store.moveNotebook(notebook("Home"), to: notebook("Home/Work")) }
         await window.library.refresh()
@@ -445,5 +445,221 @@ import Testing
         #expect(await eventually { editor.preview?.textView.string == "second note\n" })
         try await Task.sleep(for: .milliseconds(100))
         #expect(editor.preview?.textView.string == "second note\n")
+    }
+
+    // MARK: Getting around
+
+    func select(_ titles: String...) {
+        let rows = titles.compactMap { title in window.list.notes.firstIndex { $0.title == title } }
+        #expect(rows.count == titles.count)
+        window.list.table.selectRowIndexes(IndexSet(rows), byExtendingSelection: false)
+    }
+
+    /// Opens Quick Open, types, and presses Return on the first result.
+    func quickly(_ typed: String, expecting title: String) throws {
+        window.quickOpen(nil)
+        let panel = try #require(window.quickOpenPanel)
+        panel.field.stringValue = typed
+        panel.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        #expect(panel.results.first?.title.text == title)
+        #expect(panel.control(panel.field, textView: editor.textView, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        #expect(window.quickOpenPanel == nil)
+    }
+
+    @Test func goesBackAndForward() async throws {
+        for name in ["a", "b", "c"] { try write(name, to: "Work/\(name).md") }
+        await window.library.refresh()
+        for name in ["a", "b", "c"] { select(name) }
+        window.goBack(nil)
+        #expect(window.selected == NotePath("Work/b.md"))
+        #expect(window.list.table.selectedRow == window.list.notes.firstIndex { $0.title == "b" })
+
+        // Renamed and deleted notes don't break the trail.
+        setTitle("b2")
+        _ = try store.moveToTrash(NotePath("Work/a.md")!)
+        await window.library.refresh()
+        window.goForward(nil)
+        #expect(window.selected == NotePath("Work/c.md"))
+        window.goBack(nil)
+        #expect(window.selected == NotePath("Work/b2.md"))
+        window.sidebar.onRename(notebook("Work"), "Office")
+        await window.library.refresh()
+        window.goForward(nil)
+        #expect(window.selected == NotePath("Office/c.md"))
+        #expect(editor.textView.string == "c")
+    }
+
+    @Test func quickOpenGoesToNotesPlacesAndHeadings() async throws {
+        try write("---\ntags: [travel]\n---\n\n# Trains\n\ntext\n\n# Hotels\n\nmore", to: "Trips/Kyoto in April.md")
+        try write("x", to: "Work/Plan.md")
+        await window.library.refresh()
+        choose(.notebook(notebook("Work")))
+        try quickly("kyo", expecting: "Kyoto in April")
+        #expect(window.selected == NotePath("Trips/Kyoto in April.md"))
+        #expect(window.sidebar.selection == .allNotes)
+
+        try quickly("#hot", expecting: "Hotels")
+        #expect((editor.textView.string as NSString).substring(from: editor.textView.selectedRange().location).hasPrefix("# Hotels"))
+
+        try quickly("travel", expecting: "travel")
+        #expect(window.sidebar.selection == .tag("travel"))
+        try quickly("work", expecting: "Work")
+        #expect(window.sidebar.selection == .notebook(notebook("Work")))
+        #expect(window.selected == NotePath("Work/Plan.md"))
+
+        // With nothing typed, Return goes to the note before this one.
+        try quickly("", expecting: "Kyoto in April")
+        #expect(window.selected == NotePath("Trips/Kyoto in April.md"))
+    }
+
+    @Test func quickOpenRunsCommandsAndSearches() async throws {
+        let oldMenu = NSApp.mainMenu
+        defer { NSApp.mainMenu = oldMenu }
+        NSApp.mainMenu = makeMainMenu(moveMenu: window)
+        try write("a zebra", to: "Plan.md")
+        try write("x", to: "Work/a.md")
+        await window.library.refresh()
+        select("Plan")
+        try quickly(">side by side", expecting: "Editor and Preview Side by Side")
+        #expect(editor.mode == .both)
+        try quickly(">move work", expecting: "Move to: Work")
+        #expect(fileNames == ["Work/Plan.md", "Work/a.md"])
+        try quickly(">status hold", expecting: "Status: On Hold")
+        #expect(editor.session?.header.status == .onHold)
+
+        try quickly("zebr", expecting: "Search all notes for “zebr”")
+        #expect(await eventually { window.list.notes.map(\.title) == ["Plan"] })
+        #expect(window.window?.title == "Search Results")
+    }
+
+    @Test func focusHidesTheSidePanesAndSearchBringsTheListBack() async throws {
+        try write("x", to: "a.md")
+        await window.library.refresh()
+        let panes = try #require(window.contentViewController as? NSSplitViewController).splitViewItems
+        window.toggleFocus(nil)
+        #expect(panes.map(\.isCollapsed) == [true, true, false])
+        window.searchNotes(nil)
+        #expect(panes.map(\.isCollapsed) == [true, false, false])
+        window.toggleFocus(nil)
+        window.toggleFocus(nil)
+        #expect(panes.map(\.isCollapsed) == [false, false, false])
+    }
+
+    // MARK: Order, counts and several notes
+
+    @Test func sortsNotes() async throws {
+        try write("---\ncreated: 2020-01-01T00:00:00Z\n---\n\nx", to: "Note 10.md")
+        try write("---\ncreated: 2022-01-01T00:00:00Z\n---\n\nx", to: "Note 2.md")
+        try write("---\ncreated: 2021-01-01T00:00:00Z\npinned: true\n---\n\nx", to: "Zoo.md")
+        await window.library.refresh()
+        func sort(_ order: ListOrder) -> [String] {
+            let item = NSMenuItem()
+            item.tag = order.rawValue
+            window.sortNotes(item)
+            return window.list.notes.map(\.title)
+        }
+        #expect(sort(.title) == ["Zoo", "Note 2", "Note 10"])
+        // One new and one changed note find their places.
+        try write("x", to: "Note 3.md")
+        try write("---\npinned: true\n---\n\nx", to: "Note 10.md")
+        await window.library.refresh()
+        #expect(window.list.notes.map(\.title) == ["Note 10", "Zoo", "Note 2", "Note 3"])
+        try FileManager.default.removeItem(at: root.appending(path: "Zoo.md"))
+        await window.library.refresh()
+        #expect(window.list.notes.map(\.title) == ["Note 10", "Note 2", "Note 3"])
+        #expect(sort(.created) == ["Note 10", "Note 3", "Note 2"])
+        #expect(sort(.edited).first == "Note 10")
+    }
+
+    @Test func saysWhatIsShown() async throws {
+        try write("x", to: "Work/a.md")
+        try write("x", to: "b.md")
+        await window.library.refresh()
+        #expect(window.window?.title == "All Notes")
+        #expect(window.window?.subtitle == "2 notes")
+        choose(.notebook(notebook("Work")))
+        #expect(window.window?.title == "Work")
+        #expect(window.window?.subtitle == "1 note")
+        #expect(editor.metadata.notebook.title == "Work")
+    }
+
+    @Test func changesSeveralNotesAtOnce() async throws {
+        try write("---\nauthor: me  # keep\ntags: [old]\n---\n\none", to: "a.md")
+        try write("two", to: "b.md")
+        try write("three", to: "Work/c.md")
+        await window.library.refresh()
+        select("a")
+        type("unsaved ")
+        select("a", "b")
+        #expect(try text("a.md") == "unsaved one")
+        #expect(window.selected == nil)
+        #expect(editor.session == nil)
+        #expect(!editor.several.isHidden)
+
+        window.togglePin(nil)
+        editor.several.tags.stringValue = "#old, new"
+        editor.several.tags.sendAction(editor.several.tags.action, to: editor.several.tags.target)
+        await window.library.refresh()
+        #expect(try raw("a.md") == "---\nauthor: me  # keep\ntags: [old, new]\npinned: true\n---\n\nunsaved one")
+        #expect(try raw("b.md").contains("tags: [old, new]"))
+        #expect(window.list.table.selectedRowIndexes == [0, 1])
+
+        window.drop([.note(NotePath("a.md")!), .note(NotePath("b.md")!)], on: .notebook(notebook("Work")))
+        #expect(fileNames == ["Work/a.md", "Work/b.md", "Work/c.md"])
+        await window.library.refresh()
+        #expect(Set(window.several) == [NotePath("Work/a.md")!, NotePath("Work/b.md")!])
+
+        window.trashNote(nil)
+        #expect(fileNames == [".trash/Work/a.md", ".trash/Work/b.md", "Work/c.md"])
+        #expect(window.selected == NotePath("Work/c.md"))
+        #expect(window.several.isEmpty)
+        #expect(editor.several.isHidden)
+
+        await window.library.refresh()
+        choose(.trash)
+        window.list.table.selectAll(nil)
+        window.restoreNote(nil)
+        #expect(fileNames == ["Work/a.md", "Work/b.md", "Work/c.md"])
+    }
+
+    @Test func selectionSurvivesOthersDeletingNotes() async throws {
+        for name in ["a", "b", "c"] { try write(name, to: "\(name).md") }
+        await window.library.refresh()
+        window.list.table.selectAll(nil)
+        #expect(window.several.count == 3)
+        try FileManager.default.removeItem(at: root.appending(path: "a.md"))
+        await window.library.refresh()
+        #expect(window.several.count == 2)
+        try FileManager.default.removeItem(at: root.appending(path: "b.md"))
+        await window.library.refresh()
+        #expect(window.several.isEmpty)
+        #expect(window.selected == NotePath("c.md"))
+    }
+
+    @Test func aFailedSaveKeepsTheNoteOpenWhenSelectingSeveral() async throws {
+        try write("one", to: "a.md")
+        try write("two", to: "b.md")
+        await window.library.refresh()
+        select("a")
+        type("precious ")
+        chmod(root.path, 0o555)
+        select("a", "b")
+        #expect(window.selected == NotePath("a.md"))
+        #expect(window.several.isEmpty)
+        #expect(window.list.table.selectedRowIndexes.count == 1)
+        #expect(editor.textView.string == "precious one")
+        chmod(root.path, 0o755)
+    }
+
+    @Test func duplicatesANote() async throws {
+        try write("---\ntags: [x]\npinned: true\n---\n\nbody", to: "Work/Plan.md")
+        await window.library.refresh()
+        type("new ")
+        window.duplicateNote(nil)
+        #expect(window.selected == NotePath("Work/Plan copy.md"))
+        #expect(editor.textView.string == "new body")
+        #expect(editor.session?.header.tags == ["x"])
+        #expect(editor.session?.header.pinned == false)
+        #expect(try text("Work/Plan.md") == "new body")
     }
 }

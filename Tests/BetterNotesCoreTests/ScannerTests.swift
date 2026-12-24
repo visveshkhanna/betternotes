@@ -53,6 +53,19 @@ import Testing
         #expect(digest.preview.hasPrefix("a b"))
     }
 
+    @Test func countsNotesInEachPlace() async throws {
+        try library.write("---\ntags: [a, b]\nstatus: active\n---\n\nx", to: "Work/Apps/one.md")
+        try library.write("---\ntags: [a]\n---\n\nx", to: "Work/two.md")
+        try library.write("x", to: "three.md")
+        try library.write("---\ntags: [a]\n---\n\nx", to: ".trash/four.md")
+        let counts = try await NoteScanner(store: library.store, indexFile: library.indexFile).scan().counts
+        #expect(counts.library == 3)
+        #expect(counts.trash == 1)
+        #expect(counts.notebooks == [NotebookPath(components: ["Work"])!: 2, NotebookPath(components: ["Work", "Apps"])!: 1])
+        #expect(counts.tags == ["a": 2, "b": 1])
+        #expect(counts.statuses == [.active: 1, .none: 2])
+    }
+
     @Test func watcherReportsAChange() async throws {
         let (changes, continuation) = AsyncStream<Void>.makeStream()
         let watcher = try #require(FolderWatcher(folder: library.store.root) { _ in continuation.yield() })
