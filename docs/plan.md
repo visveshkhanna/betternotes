@@ -1,0 +1,129 @@
+# BetterNotes: design and build plan
+
+A native macOS notes app for one person. Notes are plain Markdown files.
+Being fast and light on memory comes before everything else.
+
+## Decisions
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Interface | AppKit, no SwiftUI | Three-pane test with 5,000 notes: AppKit 28 MB, 134 ms launch. SwiftUI 42 MB, 200 ms launch. |
+| Editor | `NSTextView` on TextKit 2 | On a 2 MB note, 99% of keystrokes took under 6 ms. TextKit 1 took 16–25 ms. |
+| Source of truth | `.md` files in a normal folder | Readable by any editor or agent, and easy to back up. |
+| Search | SQLite FTS5, using the macOS copy | Nothing to install. The index can always be rebuilt from the files. |
+| Preview | Foundation's Markdown parser, native text | A webview cost about 60 MB more in the earlier test. Load one only for Mermaid or KaTeX. |
+| Dependencies | None | Everything so far ships with macOS. |
+| Build | Swift package and a small bundling script | Works with the Command Line Tools; full Xcode isn't needed. |
+
+The measurements come from small throwaway tests on an M4 Pro. They were good
+enough to choose between options. They are not promises about the finished app.
+
+While scrolling, macOS briefly adds about 110 MB of graphics buffers and frees
+them within seconds. So measure memory both during use and after a pause.
+
+## How notes are stored
+
+- Default folder: `~/Documents/BetterNotes`. It can be changed.
+- A folder is a notebook. Folders can nest.
+- A note is identified by its path inside the notes folder.
+- The file name is the title. If a title can't be a file name (it contains `/`,
+  or the name is taken), the exact title goes in the front matter.
+- Files without front matter are valid notes.
+
+```markdown
+---
+created: 2026-12-24T10:00:00Z
+tags: [swift, ideas]
+status: active
+pinned: true
+---
+
+The note itself.
+```
+
+- Statuses: `none`, `active`, `onHold`, `completed`, `dropped`. `none` isn't written.
+- The updated time is the file's modification time.
+- Changing one field leaves every other header line as it was, including fields
+  the app doesn't know.
+- Deleted notes move to `.trash/` in the notes folder and keep their relative path.
+  Emptying the trash moves them to the macOS Trash; the app never erases a file.
+- Hidden files and folders are ignored.
+
+## Never lose an edit
+
+Three things can write to a note: this app, an agent, and any other program.
+
+1. Opening a note records a hash of its contents.
+2. A save compares that hash with the file. If they differ, it stops.
+3. The new text goes to a temporary file, which is swapped with the note in one
+   atomic step. The app then hashes what it swapped out. If another program wrote
+   in that instant, the swap is reversed and reported as a conflict.
+4. The app watches the folder. If a note changes while there are no unsaved edits,
+   it reloads. If there are unsaved edits, the app asks: keep mine, use the file's
+   version, or keep both.
+5. Quitting during a conflict keeps both.
+
+The MCP server will use the same storage code, so it follows the same rules.
+
+## Code layout
+
+| Part | Owns |
+| --- | --- |
+| `BetterNotesCore` | Files, front matter, scanning, editing state, later the index and search |
+| `BetterNotesUI` | Windows and views. Talks to files only through Core |
+| `BetterNotes` | The app's entry point |
+| `betternotes-mcp` (later) | Agent access, built on Core, works with the app closed |
+
+The files own all note data. The index and the in-memory list are copies that can
+be thrown away.
+
+## Milestones
+
+Each one ends with something that can be run and checked. Each is built on its own
+git branch and merged once it has been tried.
+
+### 1. Write and keep notes
+Browse nested notebooks, create, edit, rename, move to trash and restore. Autosave,
+folder watching and conflict handling.
+**Done when:** tests cover saving, conflicts, renames and trash; a change made by
+another program shows up; the bundled app opens and runs.
+
+### 2. Instant search
+The SQLite index, search as you type, and `book:`, `tag:`, `status:`, `title:`,
+`body:` filters. The list loads from the index at launch.
+**Done when:** with 10,000 notes, search takes under 50 ms and a normal launch under
+0.5 s; deleting the index and reopening gives the same results.
+
+### 3. Organise
+Edit tags, status and pinned. Create, rename, move and delete notebooks. Drag notes
+between notebooks. Task progress in the list.
+**Done when:** every change survives a restart and unknown header fields are untouched.
+
+### 4. Markdown editor
+Highlighting, list continuation, checkbox toggling, formatting shortcuts, find.
+**Done when:** on a 2 MB note, 99% of keystrokes take under 16 ms, including
+highlighting; long code blocks stay correct while editing.
+
+### 5. Preview
+Headings, lists, tables, code, links and checkboxes, in native text.
+**Done when:** a sample covering each feature renders correctly and preview memory is
+released after closing it.
+
+### 6. Version 1
+Settings, icon, install step, and speed and memory checks with 10,000 notes.
+
+### After version 1
+7. MCP server for Claude Code and Codex: search, read, create, safe edits.
+8. Images, Mermaid, math, backlinks, version history, maybe Vim keys.
+9. Sync, then possibly phone access.
+
+Not planned: accounts, billing, plugin marketplace, custom encryption.
+
+## Known limits
+
+- The app isn't signed with an Apple developer certificate. macOS may ask again for
+  access to Documents after an update.
+- Search splits text into words, so languages without spaces between words, such as
+  Chinese, will need another index setting.
+- A program that keeps a note open and writes to it slowly can still write after a
+  save. The folder watcher then picks up that change.
