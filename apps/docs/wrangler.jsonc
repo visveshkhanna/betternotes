@@ -4,7 +4,7 @@
 // so the build command in the Cloudflare settings stays empty.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "betternotes-docs",
+  "name": "betternotes",
   "compatibility_date": "2026-11-01",
   "build": { "command": "npm run build" },
   "assets": {
