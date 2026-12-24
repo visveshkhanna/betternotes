@@ -1,10 +1,12 @@
 // The docs site: a static export served by Workers static assets, with no
 // Worker code. Cloudflare Workers Builds, with apps/docs as the root directory,
-// runs `npm run build` and then `npx wrangler deploy` on every push to main.
+// runs `npx wrangler deploy` on every push to main. That also builds the site,
+// so the build command in the Cloudflare settings stays empty.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "betternotes-docs",
   "compatibility_date": "2026-11-01",
+  "build": { "command": "npm run build" },
   "assets": {
     "directory": "./out",
     "html_handling": "auto-trailing-slash",
