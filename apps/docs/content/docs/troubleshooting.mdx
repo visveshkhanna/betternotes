@@ -1,0 +1,28 @@
+---
+title: Troubleshooting
+description: What to do when BetterNotes won't open, or notes seem to be missing.
+---
+
+## macOS says BetterNotes can't be opened
+
+The app isn't signed with an Apple certificate, so you have to allow it once. See [Opening it the first time](/docs/installation#opening-it-the-first-time).
+
+## It can't read the notes folder
+
+- If you said no when macOS asked about Documents, open **System Settings › Privacy & Security › Files and Folders** and allow it for BetterNotes.
+- If you chose a folder on another disk, connect the disk and return to BetterNotes.
+
+## Notes are missing
+
+- Choose **All Notes** in the sidebar, and clear the search field.
+- Look in **Trash** in the sidebar.
+- Press <Keys keys="⌘," /> and check that the notes folder is the one you expect.
+- Files must end in `.md`. Hidden files, and folders that are links to other folders, are ignored.
+
+## Search misses something
+
+Quit BetterNotes, delete `~/Library/Caches/dev.visvesh.betternotes`, and open it again. The index is rebuilt from your notes. Languages written without spaces between words, such as Chinese, aren't searched well yet.
+
+## Something else
+
+[Open an issue](https://github.com/visveshkhanna/betternotes/issues/new/choose) with your macOS version and the steps to repeat it. Please leave private notes out of screenshots.

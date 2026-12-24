@@ -1,0 +1,55 @@
+---
+title: Installation
+description: How to install BetterNotes, open it the first time, update it, or build it yourself.
+---
+
+<DownloadButton />
+
+BetterNotes needs macOS 15 or later. One download works on both Apple silicon and Intel Macs.
+
+1. Open the `.dmg` file.
+2. Drag **BetterNotes** to **Applications**.
+
+## Opening it the first time
+
+BetterNotes isn't signed with an Apple developer certificate, so macOS blocks it until you allow it once:
+
+1. Open BetterNotes. In the warning, choose **Done**.
+2. Open **System Settings › Privacy & Security** and scroll down to the message about BetterNotes.
+3. Choose **Open Anyway**, and confirm.
+
+If you prefer the Terminal, this does the same:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/BetterNotes.app
+```
+
+macOS also asks whether BetterNotes may use your Documents folder. That's where your notes are kept.
+
+<Callout title="Check a download">
+Every release is built on GitHub from the public source. With the [GitHub CLI](https://cli.github.com) you can confirm that a file came from there:
+
+```sh
+gh attestation verify BetterNotes-*.dmg --repo visveshkhanna/betternotes
+```
+</Callout>
+
+## Updating
+
+BetterNotes doesn't check for updates. New versions are listed on [GitHub](https://github.com/visveshkhanna/betternotes/releases): download the latest, quit BetterNotes, and replace the copy in Applications. Your notes and settings stay as they are. macOS may ask for the permissions above again.
+
+## Building it yourself
+
+You need Swift 6.2, from Xcode 26 or its Command Line Tools (`xcode-select --install`).
+
+```sh
+git clone https://github.com/visveshkhanna/betternotes.git
+cd betternotes
+scripts/install
+```
+
+This builds the app and puts it in Applications.
+
+## Uninstalling
+
+Drag BetterNotes from Applications to the Trash. Your notes stay in their folder. The search index is in `~/Library/Caches/dev.visvesh.betternotes`, and can be deleted at any time.

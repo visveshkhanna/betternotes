@@ -1,0 +1,27 @@
+---
+title: Search syntax
+description: Fields, exact phrases and leaving things out.
+---
+
+A note is found when it matches everything you type.
+
+| Type | To find notes |
+| --- | --- |
+| `kyoto` | with the word in the title, text or tags |
+| `"night train"` | with exactly these words together |
+| `tag:travel` | with this tag. Until you finish typing it, any tag that starts this way |
+| `status:active` | with this status: `active`, `onhold`, `completed` or `dropped` |
+| `book:Work` | in a notebook with this name, or inside it |
+| `title:plan` | with this in the title |
+| `body:kyoto` | with this in the text only |
+| `-tag:done` | without it. `-` works in front of anything above |
+
+Combine them freely:
+
+```text
+kyoto tag:travel -status:dropped
+```
+
+Capitals and accents don't matter, so `cafe` finds "Café". Use quotes for a name with spaces: `book:"Side projects"`.
+
+While you search in the trash, only notes in the trash are found.

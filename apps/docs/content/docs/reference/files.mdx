@@ -1,0 +1,45 @@
+---
+title: How notes are stored
+description: The notes folder, the lines at the top of a note, and working with other apps.
+---
+
+## The folder
+
+Notes are in `~/Documents/BetterNotes`, unless you [choose another folder](/docs/guides/appearance#the-notes-folder).
+
+```text
+BetterNotes/
+  Reading list.md
+  Work/
+    Website redesign.md
+  .trash/
+```
+
+- A folder is a notebook, and folders can nest.
+- The file name is the title. If a title can't be a file name, because it contains `/` for example, the exact title is kept inside the note.
+- Notes in BetterNotes' trash are in `.trash`, in the same subfolder they came from.
+
+## Inside a note
+
+Tags, status, pin and date go at the top, between two lines of `---`:
+
+```markdown
+---
+created: 2026-12-24T10:00:00Z
+tags: [design, web]
+status: active
+pinned: true
+---
+
+The note itself.
+```
+
+All of it is optional. A file with none of these lines is a perfectly good note, and BetterNotes adds the date to notes it creates, and the rest when you set them. Other lines you keep there are left exactly as they are.
+
+## Using other apps
+
+You can add, edit, move and delete these files with anything: another editor, a script, `git` or an AI agent. BetterNotes picks up the changes. Before it saves, it checks that the file is still the one it read, so it never writes over someone else's edit without asking.
+
+## Backing up
+
+Copy the folder. That's everything. The search index is a cache in `~/Library/Caches/dev.visvesh.betternotes`, and is rebuilt when it's missing.
