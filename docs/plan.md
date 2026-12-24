@@ -58,10 +58,12 @@ Three things can write to a note: this app, an agent, and any other program.
 3. The new text goes to a temporary file, which is swapped with the note in one
    atomic step. The app then hashes what it swapped out. If another program wrote
    in that instant, the swap is reversed and reported as a conflict.
-4. The app watches the folder. If a note changes while there are no unsaved edits,
+4. Writers built on this app's storage code take turns using a lock on the notes
+   folder. Without it, a reversed swap could briefly show other writers the wrong text.
+5. The app watches the folder. If a note changes while there are no unsaved edits,
    it reloads. If there are unsaved edits, the app asks: keep mine, use the file's
    version, or keep both.
-5. Quitting during a conflict keeps both.
+6. Leaving the note or quitting during a conflict keeps both.
 
 The MCP server will use the same storage code, so it follows the same rules.
 
@@ -121,6 +123,8 @@ Not planned: accounts, billing, plugin marketplace, custom encryption.
 
 ## Known limits
 
+- If the app crashes while a conflict is waiting for an answer, edits typed since the
+  conflict appeared are lost.
 - The app isn't signed with an Apple developer certificate. macOS may ask again for
   access to Documents after an update.
 - Search splits text into words, so languages without spaces between words, such as

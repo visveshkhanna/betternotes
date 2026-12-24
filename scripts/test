@@ -1,0 +1,27 @@
+#!/bin/zsh
+# Runs the tests. Arguments go to `swift test`, for example: scripts/test --filter NoteStore
+set -euo pipefail
+cd "${0:A:h}/.."
+
+flags=()
+developer=/Library/Developer/CommandLineTools/Library/Developer
+if [[ "$(xcode-select -p)" == /Library/Developer/CommandLineTools ]]; then
+  # The Command Line Tools keep Swift Testing outside the default search paths,
+  # and lack the module that joins it to Foundation.
+  flags=(
+    -Xswiftc -F -Xswiftc $developer/Frameworks
+    -Xswiftc -Xfrontend -Xswiftc -disable-cross-import-overlays
+    -Xlinker -F -Xlinker $developer/Frameworks
+    -Xlinker -rpath -Xlinker $developer/Frameworks
+    -Xlinker -rpath -Xlinker $developer/usr/lib
+  )
+fi
+
+log=$(mktemp)
+trap 'rm -f $log' EXIT
+# A separate build folder, because these flags would otherwise force full app rebuilds.
+swift test --scratch-path .build/tests $flags "$@" 2>&1 | tee $log
+if ! grep -qE 'Test run with [1-9][0-9]* test' $log; then
+  echo "error: no tests ran" >&2
+  exit 1
+fi
