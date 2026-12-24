@@ -1,0 +1,53 @@
+import AppKit
+
+@MainActor
+enum Theme {
+    static let page = color(light: 0xFCFBF7, dark: 0x1D1C1A)
+    static let ink = color(light: 0x26241F, dark: 0xE4E1D9)
+    static let bannerFill = color(light: 0xFBEBC8, dark: 0x453716)
+    static let pin = color(light: 0xB4541E, dark: 0xE58B52)
+
+    static let titleFont: NSFont = {
+        let base = NSFont.systemFont(ofSize: 28, weight: .semibold)
+        return base.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: 28) } ?? base
+    }()
+
+    static let bodyAttributes: [NSAttributedString.Key: Any] = {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineHeightMultiple = 1.25
+        return [.font: NSFont.systemFont(ofSize: 15), .foregroundColor: ink, .paragraphStyle: paragraph]
+    }()
+
+    /// The widest a line of text gets. Longer lines are hard to read.
+    static let textWidth: CGFloat = 720
+    static let sideMargin: CGFloat = 40
+
+    private static func color(light: Int, dark: Int) -> NSColor {
+        func rgb(_ value: Int) -> NSColor {
+            NSColor(srgbRed: CGFloat(value >> 16 & 0xFF) / 255, green: CGFloat(value >> 8 & 0xFF) / 255,
+                    blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+        }
+        let (light, dark) = (rgb(light), rgb(dark))
+        return NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
+    }
+}
+
+/// Shown where there is nothing to list or edit.
+final class EmptyLabel: NSTextField {
+    convenience init(_ text: String = "") {
+        self.init(wrappingLabelWithString: text)
+        alignment = .center
+        textColor = .secondaryLabelColor
+        isSelectable = false
+    }
+
+    func center(in view: NSView) {
+        translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(self)
+        NSLayoutConstraint.activate([
+            centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -40),
+        ])
+    }
+}

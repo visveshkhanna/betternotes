@@ -1,0 +1,410 @@
+import AppKit
+import BetterNotesCore
+
+final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFieldDelegate {
+    /// The open note's file moved, or the note closed.
+    var onPathChange: (NotePath?) -> Void = { _ in }
+    /// The app itself changed files, so the list should catch up now.
+    var onFilesChanged: () -> Void = {}
+    /// Finds a note whose file was renamed by another program.
+    var findMovedFile: (UInt64) -> NotePath? = { _ in nil }
+
+    private(set) var session: EditingSession?
+
+    let titleField = NSTextField()
+    let textView = NoteTextView(usingTextLayoutManager: true)
+    let banner = Banner()
+    let empty = EmptyLabel("Select a note, or press ⌘N to write one.")
+
+    private let store: NoteStore
+    private let scroll = NSScrollView()
+    private let undo = UndoManager()
+    private var titleLeading: NSLayoutConstraint!
+    private var saveTimer: Timer?
+    private var saveProblem: String?
+
+    init(store: NoteStore) {
+        self.store = store
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Built in code") }
+
+    // MARK: Layout
+
+    override func loadView() {
+        titleField.isBordered = false
+        titleField.drawsBackground = false
+        titleField.focusRingType = .none
+        titleField.font = Theme.titleFont
+        titleField.textColor = Theme.ink
+        titleField.placeholderString = "Title"
+        titleField.cell?.isScrollable = true
+        titleField.delegate = self
+        titleField.setAccessibilityLabel("Title")
+
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
+        // Markdown needs straight quotes and plain dashes.
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.typingAttributes = Theme.bodyAttributes
+        textView.insertionPointColor = Theme.pin
+        textView.drawsBackground = false
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = [.width]
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = true
+        textView.delegate = self
+        textView.setAccessibilityLabel("Note")
+
+        scroll.documentView = textView
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+
+        let page = PageView()
+        view = page
+        for subview in [banner, titleField, scroll] {
+            subview.translatesAutoresizingMaskIntoConstraints = false
+            page.addSubview(subview)
+        }
+        empty.center(in: page)
+        titleLeading = titleField.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: Theme.sideMargin)
+        let safe = page.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            banner.topAnchor.constraint(equalTo: safe.topAnchor),
+            banner.leadingAnchor.constraint(equalTo: page.leadingAnchor),
+            banner.trailingAnchor.constraint(equalTo: page.trailingAnchor),
+            titleField.topAnchor.constraint(equalTo: banner.bottomAnchor, constant: 18),
+            titleLeading,
+            titleField.centerXAnchor.constraint(equalTo: page.centerXAnchor),
+            scroll.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: 8),
+            scroll.leadingAnchor.constraint(equalTo: page.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: page.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: page.bottomAnchor),
+        ])
+        update()
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        let margin = max(Theme.sideMargin, (view.bounds.width - Theme.textWidth) / 2)
+        titleLeading.constant = margin
+        let padding = textView.textContainer?.lineFragmentPadding ?? 0
+        let inset = NSSize(width: margin - padding, height: 12)
+        if textView.textContainerInset != inset { textView.textContainerInset = inset }
+    }
+
+    // MARK: Opening
+
+    /// Opens a note after saving the current one. Returns false if that save failed.
+    @discardableResult
+    func open(_ path: NotePath?) -> Bool {
+        if let path, path == session?.path { return true }
+        guard prepareToLeave() else { return false }
+        session = nil
+        empty.stringValue = "Select a note, or press ⌘N to write one."
+        if let path {
+            do {
+                let note = try store.read(path)
+                session = EditingSession(path: path, note: note)
+                setBody(NoteDocument(text: note.text).body)
+                textView.setSelectedRange(NSRange(location: 0, length: 0))
+                textView.scroll(.zero)
+            } catch {
+                empty.stringValue = error.localizedDescription
+            }
+        }
+        if session == nil { setBody("") }
+        update()
+        return true
+    }
+
+    func focusTitle() {
+        view.window?.makeFirstResponder(titleField)
+        titleField.currentEditor()?.selectAll(nil)
+    }
+
+    /// Replaces only the part that differs, which keeps the cursor and scroll position steady.
+    private func setBody(_ body: String) {
+        guard let storage = textView.textStorage else { return }
+        let old = storage.string as NSString, new = body as NSString
+        let shorter = min(old.length, new.length)
+        var start = 0
+        while start < shorter, old.character(at: start) == new.character(at: start) { start += 1 }
+        var end = 0
+        while end < shorter - start,
+              old.character(at: old.length - 1 - end) == new.character(at: new.length - 1 - end) { end += 1 }
+        let replacement = new.substring(with: NSRange(location: start, length: new.length - start - end))
+        storage.replaceCharacters(
+            in: NSRange(location: start, length: old.length - start - end),
+            with: NSAttributedString(string: replacement, attributes: Theme.bodyAttributes))
+        textView.typingAttributes = Theme.bodyAttributes
+        // Old undo steps no longer match the text.
+        undo.removeAllActions()
+    }
+
+    // MARK: Saving
+
+    /// Saves what's unsaved. Returns false if it couldn't be stored anywhere.
+    /// An unanswered conflict is settled by keeping both versions.
+    func prepareToLeave() -> Bool {
+        commitTitle()
+        save()
+        if case .conflicted(let disk) = session?.state {
+            switch disk {
+            case .missing: saveAgain()
+            case .changed, .unreadable: keepBoth()
+            }
+        }
+        return session == nil || session?.state == .clean
+    }
+
+    func save() {
+        saveTimer?.invalidate()
+        saveTimer = nil
+        guard let session, session.state == .edited else { return }
+        attempt {
+            let outcome = try store.save(
+                session.text(body: textView.string), to: session.path, expecting: session.version.hash)
+            self.session?.finishedSave(outcome)
+        }
+    }
+
+    func textDidChange(_ notification: Notification) {
+        guard session != nil else { return }
+        session?.edited()
+        guard saveTimer == nil, session?.state == .edited else { return }
+        saveTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.save() }
+        }
+    }
+
+    func undoManager(for view: NSTextView) -> UndoManager? { undo }
+
+    /// Runs file work and shows any error above the note, where it stays until it's resolved.
+    private func attempt(_ work: () throws -> Void) {
+        do {
+            try work()
+            saveProblem = nil
+        } catch {
+            saveProblem = error.localizedDescription
+        }
+        update()
+    }
+
+    // MARK: Changes from outside
+
+    func checkFile() {
+        guard let session else { return }
+        var disk = store.diskState(of: session.path)
+        if disk == .missing, let path = findMovedFile(session.version.fileNumber), path != session.path {
+            self.session?.moved(to: path)
+            disk = store.diskState(of: path)
+            onPathChange(path)
+        }
+        switch self.session?.observed(disk, body: textView.string) {
+        case .show(let body): setBody(body)
+        case .close:
+            self.session = nil
+            setBody("")
+            onPathChange(nil)
+        case nil, .some(.none): break
+        }
+        update()
+    }
+
+    private func keepMine() {
+        session?.keepMine()
+        save()
+        onFilesChanged()
+    }
+
+    private func useTheirs() {
+        guard case .conflicted(let disk) = session?.state else { return }
+        if case .changed(let note) = disk {
+            if case .show(let body) = session?.adopt(note, body: textView.string) { setBody(body) }
+            update()
+        } else {
+            session = nil
+            setBody("")
+            update()
+            onPathChange(nil)
+        }
+    }
+
+    private func keepBoth() {
+        guard let session else { return }
+        attempt {
+            try store.create(
+                title: "\(title(of: session)) (my copy)", in: session.path.notebook,
+                body: textView.string, header: session.header)
+            useTheirs()
+        }
+        onFilesChanged()
+    }
+
+    private func saveAgain() {
+        guard let session else { return }
+        attempt {
+            let version = try store.recreate(session.text(body: textView.string), at: session.path)
+            self.session?.finishedSave(.saved(version))
+        }
+        onFilesChanged()
+    }
+
+    // MARK: Title
+
+    private func title(of session: EditingSession) -> String {
+        session.header.title ?? session.path.stem
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) { commitTitle() }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.insertNewline(_:)) || selector == #selector(NSResponder.insertTab(_:))
+        else { return false }
+        view.window?.makeFirstResponder(self.textView)
+        return true
+    }
+
+    private func commitTitle() {
+        guard let session, session.path.area == .library else { return }
+        let wanted = titleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty, wanted != title(of: session) else {
+            if wanted.isEmpty { titleField.stringValue = title(of: session) }
+            return
+        }
+        save()
+        // During a conflict the file isn't ours to rename yet.
+        guard self.session?.state == .clean else { return }
+        attempt {
+            let path = try store.rename(session.path, to: wanted)
+            self.session?.moved(to: path)
+            if case .show(let body) = self.session?.observed(store.diskState(of: path), body: textView.string) {
+                setBody(body)
+            }
+            onPathChange(path)
+        }
+        onFilesChanged()
+    }
+
+    // MARK: Display
+
+    private func update() {
+        let isOpen = session != nil
+        empty.isHidden = isOpen
+        titleField.isHidden = !isOpen
+        scroll.isHidden = !isOpen
+        let isEditable = session?.path.area == .library
+        textView.isEditable = isEditable
+        titleField.isEditable = isEditable
+        if let session, titleField.currentEditor() == nil { titleField.stringValue = title(of: session) }
+
+        if let saveProblem {
+            banner.show("Couldn't save this note. \(saveProblem)", [
+                ("Try Again", { [weak self] in self?.saveProblem = nil; self?.save(); self?.update() }),
+            ])
+        } else if case .conflicted(let disk) = session?.state {
+            switch disk {
+            case .changed:
+                banner.show("Another program changed this note while you were editing it.", [
+                    ("Keep Mine", { [weak self] in self?.keepMine() }),
+                    ("Use the Other Version", { [weak self] in self?.useTheirs() }),
+                    ("Keep Both", { [weak self] in self?.keepBoth() }),
+                ])
+            case .missing:
+                banner.show("This note's file was deleted while you were editing it.", [
+                    ("Save It Again", { [weak self] in self?.saveAgain() }),
+                    ("Discard My Text", { [weak self] in self?.useTheirs() }),
+                ])
+            case .unreadable:
+                banner.show("This note's file can't be read any more.", [
+                    ("Save My Text as a New Note", { [weak self] in self?.keepBoth() }),
+                ])
+            }
+        } else if session?.path.area == .trash {
+            banner.show("This note is in the trash.", [
+                ("Restore", { NSApp.sendAction(#selector(MainWindowController.restoreNote(_:)), to: nil, from: nil) }),
+            ])
+        } else {
+            banner.hide()
+        }
+    }
+}
+
+final class NoteTextView: NSTextView {
+    /// Pasting keeps only the words, so notes stay plain Markdown.
+    override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
+}
+
+private final class PageView: NSView {
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = Theme.page.cgColor }
+}
+
+/// A strip above the note for things that need an answer.
+final class Banner: NSView {
+    private let message = NSTextField(wrappingLabelWithString: "")
+    private let buttons = NSStackView()
+    private var actions: [() -> Void] = []
+    private var collapsed: NSLayoutConstraint!
+
+    var text: String? { isHidden ? nil : message.stringValue }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        let stack = NSStackView(views: [message, buttons])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        clipsToBounds = true
+        collapsed = heightAnchor.constraint(equalToConstant: 0)
+        let bottom = stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12)
+        bottom.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -20),
+            bottom,
+        ])
+        hide()
+    }
+
+    required init?(coder: NSCoder) { fatalError("Built in code") }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = Theme.bannerFill.cgColor }
+
+    func show(_ text: String, _ choices: [(String, () -> Void)]) {
+        guard isHidden || message.stringValue != text else { return }
+        message.stringValue = text
+        actions = choices.map(\.1)
+        buttons.setViews(choices.enumerated().map { index, choice in
+            let button = NSButton(title: choice.0, target: self, action: #selector(choose(_:)))
+            button.tag = index
+            return button
+        }, in: .leading)
+        isHidden = false
+        collapsed.isActive = false
+        NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [
+            .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+        ])
+    }
+
+    func hide() {
+        isHidden = true
+        collapsed.isActive = true
+    }
+
+    func press(_ title: String) {
+        buttons.views.compactMap { $0 as? NSButton }.first { $0.title == title }?.performClick(nil)
+    }
+
+    @objc private func choose(_ sender: NSButton) { actions[sender.tag]() }
+}
