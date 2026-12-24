@@ -823,4 +823,29 @@ import Testing
         #expect(button.title.contains("…"))
         #expect(button.attributedTitle.containsAttachments)
     }
+
+    @Test func addingSampleNotesOpensTheWelcomeNote() async throws {
+        try write("mine", to: "a.md")
+        await window.library.refresh()
+        window.addSampleNotes(nil)
+        #expect(await eventually { editor.session?.path == SampleNotes.welcome })
+        #expect(window.sidebar.selection == .notebook(SampleNotes.notebook))
+        #expect(window.list.notes.first?.path == SampleNotes.welcome)
+        #expect(try text("a.md") == "mine")
+    }
+
+    @Test func onlyANewFolderStartsWithSampleNotes() async throws {
+        func open(_ folder: URL) async -> LibraryModel {
+            let library = LibraryModel(
+                folder: NotesFolder(url: folder, createIfMissing: true), indexFile: root.appendingPathExtension("sqlite"))
+            library.start()
+            _ = await eventually { library.hasScanned }
+            return library
+        }
+        let folder = root.appending(path: "New")
+        #expect(await open(folder).snapshot.library.contains { $0.path == SampleNotes.welcome })
+        // Once they are removed, they stay removed.
+        try FileManager.default.removeItem(at: folder.appending(path: "Samples"))
+        #expect(await open(folder).snapshot.library.isEmpty)
+    }
 }
