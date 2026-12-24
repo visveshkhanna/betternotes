@@ -59,14 +59,14 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextContentStorageDelega
                 Fonts.add(.monoSpace, to: result, range)
                 color(Theme.code)
             case .codeBlock, .table: Fonts.add(.monoSpace, to: result, range)
-            case .quote: color(.secondaryLabelColor)
+            case .quote: color(Theme.support)
             case .link: color(Theme.link)
-            case .marker: color(Theme.faint)
+            case .marker: color(Theme.marker)
             case .listMarker:
                 color(Theme.pin)
                 hang(result, after: range)
-            case .task(let isDone): color(isDone ? Theme.faint : Theme.pin)
-            case .doneText: color(.secondaryLabelColor)
+            case .task(let isDone): color(isDone ? Theme.marker : Theme.pin)
+            case .doneText: color(Theme.support)
             }
         }
         return result

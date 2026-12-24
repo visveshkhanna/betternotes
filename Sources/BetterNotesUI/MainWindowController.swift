@@ -18,6 +18,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
     private(set) var several: [NotePath] = []
     /// Until a newer list arrives, moved notes seem to be missing.
     private var severalRevision = 0
+    /// Where the open note is in the list.
+    private var openRow: Int?
     var history = NoteHistory()
     var quickOpenPanel: QuickOpenPanel?
     private var hasLoaded = false
@@ -101,7 +103,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         list.table.menu?.items = makeNoteItems(moveMenu: self)
         sidebar.outline.menu = makeSidebarMenu()
         sidebar.onRename = { [weak self] in self?.rename($0, to: $1) }
-        sidebar.onDrop = { [weak self] in self?.drop($0, on: $1) }
+        sidebar.onDrop = { [weak self] in self?.drop($0, on: $1) ?? false }
         editor.findMovedFile = { [weak library] in library?.snapshot.note(withFileNumber: $0)?.path }
     }
 
@@ -124,15 +126,34 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         list.searchField.placeholderString = sidebar.selection == .trash ? "Search the trash" : "Search all notes"
         // Keep the last list on screen until the first results arrive.
         if isSearching, library.results == nil { return }
-        let notes = library.results ?? library.notes(in: sidebar.selection)
+        var notes = library.results ?? library.notes(in: sidebar.selection)
         dropMissing(from: notes)
+        let count = notes.count
+        keepOpenNote(in: &notes, isNewList: selectFirst)
         window?.title = isSearching ? "Search Results" : sidebar.selection.name
-        window?.subtitle = !library.hasScanned && notes.isEmpty ? "" : notes.count == 1 ? "1 note" : "\(notes.count.formatted()) notes"
+        window?.subtitle = !library.hasScanned && notes.isEmpty ? "" : count == 1 ? "1 note" : "\(count.formatted()) notes"
         list.showsCreationDate = library.order == .created && !isSearching
         if selectFirst, !notes.contains(where: { $0.path == selected }) { open(firstNote(in: notes)) }
         if notes.isEmpty { explainEmptyList(isSearching: isSearching) }
         editor.emptyMessage = notes.isEmpty ? "" : "Select a note, or press ⌘N to write one."
+        openRow = notes.firstIndex { $0.path == selected } ?? openRow
         list.show(notes, selected: targets, refreshesExcerpts: refreshesExcerpts)
+    }
+
+    /// A note that stops belonging here, for example because it was just completed, stays listed until another
+    /// is opened. Otherwise it would vanish from the list while still being written in.
+    private func keepOpenNote(in notes: inout [NoteSummary], isNewList: Bool) {
+        guard let selected, let note = library.snapshot.notes[selected] else {
+            if selected == nil { openRow = nil }
+            return
+        }
+        if let row = notes.firstIndex(where: { $0.path == selected }) {
+            openRow = row
+        } else if isNewList || !library.query.isEmpty {
+            openRow = nil
+        } else if let openRow {
+            notes.insert(note, at: min(openRow, notes.count))
+        }
     }
 
     private func explainEmptyList(isSearching: Bool) {
@@ -143,15 +164,15 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         }
         guard library.hasScanned else { return empty.show("") }
         switch sidebar.selection {
-        case .allNotes: empty.show("No notes yet", hint: "Press ⌘N to write the first one.", symbol: "note.text")
-        case .notebook: empty.show("This notebook is empty", hint: "Press ⌘N to write a note in it, or drag notes here.", symbol: "folder")
+        case .allNotes: empty.show("No notes yet", symbol: "note.text", newNote: "New Note")
+        case .notebook: empty.show("This notebook is empty", hint: "Write a note in it, or drag notes onto it.", symbol: "folder", newNote: "New Note")
         case .tag: empty.show("No notes with this tag", symbol: "tag")
         case .trash: empty.show("Trash is empty", symbol: "trash")
         case .status(let status):
             empty.show(
                 "No notes are \(status.label.lowercased())",
-                hint: "Drag a note onto “\(status.label)” in the sidebar, or choose a status under the note's title.",
-                symbol: "circle.dashed")
+                hint: "Open a note and choose a status under its title, or drag it from All Notes onto “\(status.label)”.",
+                symbol: "circle.dashed", newNote: "New \(status.label) Note")
         }
     }
 
@@ -166,6 +187,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         if editor.open(path) {
             several = []
             editor.showsSeveral = false
+            if path != selected { openRow = list.notes.firstIndex { $0.path == path } }
             selected = path
             if let path { history.visit(path) }
             if revealsMatch, !library.query.isEmpty { editor.reveal(library.query.bodyText) }
@@ -215,9 +237,14 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
 
     /// Forgets selected notes that are no longer in the list.
     private func dropMissing(from notes: [NoteSummary]) {
-        guard !several.isEmpty, library.snapshot.revision > severalRevision else { return }
+        guard !several.isEmpty else { return }
         let listed = Set(notes.lazy.map(\.path))
-        several.removeAll { !listed.contains($0) }
+        // A note that was just moved isn't known by its new path yet. Any other that isn't shown must go,
+        // or commands would change notes nobody can see.
+        let isNew = library.snapshot.revision > severalRevision
+        let old = several.count
+        several.removeAll { !listed.contains($0) && (isNew || exists($0)) }
+        guard isNew || several.count != old else { return }
         if several.count > 1 { showSeveral() } else { open(several.first ?? notes.first?.path) }
     }
 
@@ -228,22 +255,36 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         return paths.map { $0 == old ? selected ?? $0 : $0 }
     }
 
+    private struct PartlyDone: LocalizedError {
+        let done: Int, total: Int, problem: any Error
+        var errorDescription: String? { "\(done) of \(total) notes were changed." }
+        var recoverySuggestion: String? { problem.localizedDescription }
+    }
+
     /// Does as many as it can, then reports the first problem.
     private func forEach(_ paths: [NotePath], _ work: (NotePath) throws -> Void) throws {
         var problem: (any Error)?
+        var done = 0
         for path in paths {
-            do { try work(path) } catch { problem = problem ?? error }
+            do {
+                try work(path)
+                done += 1
+            } catch { problem = problem ?? error }
         }
-        if let problem { throw problem }
+        if let problem { throw done == 0 ? problem : PartlyDone(done: done, total: paths.count, problem: problem) }
     }
 
     private func changeHeaders(_ change: (inout FrontMatter) -> Void) { changeHeaders(of: targets, change) }
 
-    private func changeHeaders(of paths: [NotePath], _ change: (inout FrontMatter) -> Void) {
+    @discardableResult
+    private func changeHeaders(of paths: [NotePath], _ change: (inout FrontMatter) -> Void) -> Bool {
         // The open note may have unsaved text, so the editor changes that one.
-        if let selected, paths == [selected] { return editor.changeHeader(change) }
-        guard paths.allSatisfy({ $0.area == .library }), let paths = settled(paths) else { return }
-        report { try forEach(paths) { try library.store.changeHeader(of: $0, change) } }
+        if let selected, paths == [selected] {
+            editor.changeHeader(change)
+            return editor.session?.state == .clean
+        }
+        guard paths.allSatisfy({ $0.area == .library }), let paths = settled(paths) else { return false }
+        return report { try forEach(paths) { try library.store.changeHeader(of: $0, change) } }
     }
 
     // MARK: Search
@@ -258,7 +299,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         guard !words.isEmpty, let text = try? library.store.read(note.path).text,
               let excerpt = SearchMatch.excerpt(of: NoteDocument(text: text).body, around: words) else { return nil }
         let result = NSMutableAttributedString(string: excerpt, attributes: [
-            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor,
+            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.support,
         ])
         for word in words {
             var start = excerpt.startIndex
@@ -306,15 +347,17 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         if targets.first?.area == .library { trash(targets) }
     }
 
-    private func trash(_ paths: [NotePath]) { moveAway(paths) { try library.store.moveToTrash($0) } }
+    @discardableResult
+    private func trash(_ paths: [NotePath]) -> Bool { moveAway(paths) { try library.store.moveToTrash($0) } }
 
     @objc func restoreNote(_ sender: Any?) {
         if targets.first?.area == .trash { moveAway(targets) { try library.store.restore($0) } }
     }
 
-    private func moveAway(_ paths: [NotePath], _ move: (NotePath) throws -> NotePath) {
-        guard let paths = settled(paths) else { return }
-        report {
+    @discardableResult
+    private func moveAway(_ paths: [NotePath], _ move: (NotePath) throws -> NotePath) -> Bool {
+        guard let paths = settled(paths) else { return false }
+        return report {
             let next = list.neighbor(of: Set(paths))
             var moved = Set<NotePath>()
             defer { if !moved.isDisjoint(with: targets) { open(next) } }
@@ -361,9 +404,10 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         if let notebook = sender.representedObject as? NotebookPath { move(targets, to: notebook) }
     }
 
-    private func move(_ paths: [NotePath], to notebook: NotebookPath) {
-        guard let paths = settled(paths) else { return }
-        report {
+    @discardableResult
+    private func move(_ paths: [NotePath], to notebook: NotebookPath) -> Bool {
+        guard let paths = settled(paths) else { return false }
+        return report {
             defer { severalRevision = library.snapshot.revision }
             try forEach(paths) { path in
                 let new = try library.store.move(path, to: notebook)
@@ -448,9 +492,10 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         relocate(notebook) { try library.store.renameNotebook(notebook, to: name) }
     }
 
-    private func relocate(_ notebook: NotebookPath, _ work: () throws -> NotebookPath) {
-        guard editor.prepareToLeave() else { return }
-        report {
+    @discardableResult
+    private func relocate(_ notebook: NotebookPath, _ work: () throws -> NotebookPath) -> Bool {
+        guard editor.prepareToLeave() else { return false }
+        return report {
             let new = try work()
             sidebar.moved(notebook, to: new)
             history.update {
@@ -489,20 +534,24 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         }
     }
 
-    func drop(_ dragged: [DragItem], on target: SidebarItem) {
+    /// Returns false if nothing was changed, so that what was dragged slides back.
+    @discardableResult
+    func drop(_ dragged: [DragItem], on target: SidebarItem) -> Bool {
         let notes = dragged.compactMap { if case .note(let path) = $0 { path } else { nil } }
-        guard let first = dragged.first else { return }
+        guard let first = dragged.first else { return false }
         switch (first, target) {
-        case (.note, .notebook(let notebook)): move(notes, to: notebook)
-        case (.note, .allNotes): move(notes, to: .root)
-        case (.note, .trash): trash(notes)
-        case (.note, .status(let status)): changeHeaders(of: notes) { $0.status = status }
-        case (.note, .tag(let tag)): changeHeaders(of: notes) { if !$0.tags.contains(tag) { $0.tags.append(tag) } }
+        case (.note, .notebook(let notebook)): return move(notes, to: notebook)
+        case (.note, .allNotes): return move(notes, to: .root)
+        case (.note, .trash): return trash(notes)
+        case (.note, .status(let status)): return changeHeaders(of: notes) { $0.status = status }
+        case (.note, .tag(let tag)): return changeHeaders(of: notes) { if !$0.tags.contains(tag) { $0.tags.append(tag) } }
         case (.notebook(let path), .notebook(let parent)):
-            relocate(path) { try library.store.moveNotebook(path, to: parent) }
-        case (.notebook(let path), .allNotes): relocate(path) { try library.store.moveNotebook(path, to: .root) }
-        case (.notebook(let path), .trash): confirmTrash(path)
-        default: break
+            return relocate(path) { try library.store.moveNotebook(path, to: parent) }
+        case (.notebook(let path), .allNotes): return relocate(path) { try library.store.moveNotebook(path, to: .root) }
+        case (.notebook(let path), .trash):
+            confirmTrash(path)
+            return true
+        default: return false
         }
     }
 
@@ -544,12 +593,18 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
     }
 
     /// Runs file work, then brings the list up to date.
-    private func report(_ work: () throws -> Void) {
-        do { try work() } catch {
+    /// Returns whether at least part of it was done.
+    @discardableResult
+    private func report(_ work: () throws -> Void) -> Bool {
+        defer { Task { await library.refresh() } }
+        do {
+            try work()
+            return true
+        } catch {
             let alert = NSAlert(error: error)
             if let window { alert.beginSheetModal(for: window) }
+            return error is PartlyDone
         }
-        Task { await library.refresh() }
     }
 
     private func isEnabled(_ action: Selector?) -> Bool {

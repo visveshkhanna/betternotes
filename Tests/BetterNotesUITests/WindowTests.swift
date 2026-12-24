@@ -300,7 +300,7 @@ import Testing
             [try #require(window.list.notes.firstIndex { $0.title == "a" })], byExtendingSelection: false)
 
         window.setStatus(try #require(editor.metadata.status.choices.items.first { $0.title == "On Hold" }))
-        #expect(editor.metadata.status.title == "On Hold")
+        #expect(editor.metadata.status.text == "On Hold")
         editor.metadata.pin.performClick(nil)
         editor.metadata.tags.objectValue = ["#swift", "ideas", "swift", " "]
         editor.metadata.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification))
@@ -591,7 +591,7 @@ import Testing
         choose(.notebook(notebook("Work")))
         #expect(window.window?.title == "Work")
         #expect(window.window?.subtitle == "1 note")
-        #expect(editor.metadata.notebook.title == "Work")
+        #expect(editor.metadata.notebook.text == "Work")
     }
 
     @Test func changesSeveralNotesAtOnce() async throws {
@@ -694,6 +694,133 @@ import Testing
         choose(.status(.active))
         #expect(window.list.notes.count == 2)
         #expect(window.list.empty.isHidden)
-        #expect(editor.metadata.status.title == "Active")
+        #expect(editor.metadata.status.text == "Active")
+    }
+
+    @Test func searchingLeavesOutSelectedNotesThatArentShown() async throws {
+        window.start()
+        for name in ["zebra one", "zebra two", "apple"] { try write("text", to: "\(name).md") }
+        await window.library.refresh()
+        #expect(await eventually { window.list.notes.count == 3 })
+        window.list.table.selectAll(nil)
+        #expect(window.several.count == 3)
+        search("zebra")
+        #expect(await eventually { window.list.notes.count == 2 })
+        #expect(window.several.count == 2)
+        window.trashNote(nil)
+        #expect(fileNames == [".trash/zebra one.md", ".trash/zebra two.md", "apple.md"])
+    }
+
+    @Test func aNoteThatWasJustCompletedStaysUntilAnotherIsOpened() async throws {
+        try write("---\nstatus: active\n---\n\none", to: "a.md")
+        try write("---\nstatus: active\n---\n\ntwo", to: "b.md")
+        await window.library.refresh()
+        choose(.status(.active))
+        select("a")
+        let row = window.list.table.selectedRow
+        window.setStatus(try #require(editor.metadata.status.choices.items.first { $0.title == "Completed" }))
+        await window.library.refresh()
+        #expect(window.selected == NotePath("a.md"))
+        #expect(window.list.notes.count == 2)
+        #expect(window.list.table.selectedRow == row)
+        #expect(window.window?.subtitle == "1 note")
+        // Still there after typing and saving.
+        type("more ")
+        editor.save()
+        await window.library.refresh()
+        #expect(window.list.table.selectedRow == row)
+
+        select("b")
+        await window.library.refresh()
+        #expect(window.list.notes.map(\.title) == ["b"])
+        choose(.status(.completed))
+        #expect(window.list.notes.map(\.title) == ["a"])
+        choose(.status(.active))
+        #expect(window.list.notes.map(\.title) == ["b"])
+    }
+
+    @Test func droppingSaysWhetherItWorked() async throws {
+        try write("---\ntags: [x]\n---\n\none", to: "a.md")
+        try write("two", to: "b.md")
+        await window.library.refresh()
+        let both = [DragItem.note(NotePath("a.md")!), .note(NotePath("b.md")!)]
+        #expect(window.drop(both, on: .tag("x")))
+        #expect(try raw("a.md") == "---\ntags: [x]\n---\n\none")
+        #expect(try raw("b.md") == "---\ntags: [x]\n---\n\ntwo")
+
+        select("a")
+        type("precious ")
+        chmod(root.path, 0o555)
+        #expect(!window.drop(both, on: .status(.active)))
+        #expect(!window.drop([both[0]], on: .status(.active)))
+        #expect(editor.textView.string == "precious one")
+        chmod(root.path, 0o755)
+    }
+
+    @Test func anEmptyStatusOffersToMakeANote() async throws {
+        await window.library.refresh()
+        choose(.status(.onHold))
+        #expect(window.list.empty.button.title == "New On Hold Note")
+        window.newNote(nil)
+        #expect(editor.session?.header.status == .onHold)
+        choose(.trash)
+        #expect(window.list.empty.button.isHidden)
+    }
+
+    @Test func quickOpenGoesToAnUnusedStatus() async throws {
+        try write("x", to: "a.md")
+        await window.library.refresh()
+        try quickly("dropped", expecting: "Dropped")
+        #expect(window.sidebar.selection == .status(.dropped))
+    }
+
+    @Test func everythingFitsInTheSmallestWindow() async throws {
+        try write("---\ntags: [one, two]\nstatus: completed\n---\n\nx", to: "A notebook with a long name/a.md")
+        try write("x", to: "b.md")
+        await window.library.refresh()
+        let frame = try #require(window.window)
+        frame.setContentSize(frame.minSize)
+        frame.layoutIfNeeded()
+        select("a")
+        func check(_ views: [NSView]) {
+            frame.layoutIfNeeded()
+            let page = editor.view
+            for view in views {
+                let area = page.convert(view.bounds, from: view)
+                #expect(area.minX >= 0 && area.maxX <= page.bounds.width && area.width > 20, "\(view.className) \(area)")
+            }
+        }
+        #expect(editor.metadata.isNarrow)
+        check([editor.metadata.notebook, editor.metadata.status, editor.metadata.pin, editor.metadata.tags])
+        window.list.table.selectAll(nil)
+        #expect(editor.several.isNarrow)
+        check([editor.several.move, editor.several.tags, editor.several])
+    }
+
+    @Test func menuButtonsTellAccessibilityWhatIsChosen() async throws {
+        try write("---\nstatus: active\n---\n\nx", to: "a.md")
+        await window.library.refresh()
+        let status = editor.metadata.status
+        #expect(status.accessibilityRole() == .popUpButton)
+        #expect(status.accessibilityLabel() == "Status")
+        #expect(status.accessibilityValue() as? String == "Active")
+    }
+
+    @Test func aLongNotebookPathKeepsItsLastPartAndTheArrow() {
+        let button = MenuButton(symbol: "folder", label: "Notebook")
+        button.text = "Projects › BetterNotes"
+        let full = button.intrinsicContentSize.width
+        #expect(button.title.hasPrefix("Projects › BetterNotes"))
+
+        button.maxTextWidth = 100
+        #expect(button.title.hasPrefix("… › BetterNotes"))
+        #expect(button.attributedTitle.containsAttachments)
+        #expect(button.intrinsicContentSize.width < full)
+        #expect(button.accessibilityValue() as? String == "Projects › BetterNotes")
+
+        button.text = "A single notebook with a very long name"
+        #expect(button.title.hasPrefix("A single"))
+        #expect(button.title.contains("…"))
+        #expect(button.attributedTitle.containsAttachments)
     }
 }

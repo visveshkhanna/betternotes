@@ -118,7 +118,6 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
             // The buttons have room around their icons. This lines the icon up with the title.
             metadata.leadingAnchor.constraint(equalTo: titleField.leadingAnchor, constant: -13),
             metadata.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
-            metadata.heightAnchor.constraint(equalToConstant: 22),
             columns.topAnchor.constraint(equalTo: metadata.bottomAnchor, constant: 8),
             columns.leadingAnchor.constraint(equalTo: page.leadingAnchor),
             columns.trailingAnchor.constraint(equalTo: page.trailingAnchor),
@@ -130,7 +129,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
     override func viewDidLayout() {
         super.viewDidLayout()
         let columnWidth = mode == .both ? view.bounds.width / 2 : view.bounds.width
-        let margin = max(Theme.sideMargin, (columnWidth - Theme.textWidth) / 2)
+        let margin = max(columnWidth < 320 ? 18 : Theme.sideMargin, (columnWidth - Theme.textWidth) / 2)
+        metadata.isNarrow = view.bounds.width < 480
+        several.isNarrow = view.bounds.width < 480
         titleLeading.constant = margin
         let padding = textView.textContainer?.lineFragmentPadding ?? 0
         let inset = NSSize(width: margin - padding, height: 12)

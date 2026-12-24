@@ -4,7 +4,8 @@ import BetterNotesCore
 final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSTextFieldDelegate {
     var onSelect: (SidebarItem) -> Void = { _ in }
     var onRename: (NotebookPath, String) -> Void = { _, _ in }
-    var onDrop: ([DragItem], SidebarItem) -> Void = { _, _ in }
+    /// Returns whether anything was done.
+    var onDrop: ([DragItem], SidebarItem) -> Bool = { _, _ in false }
     private(set) var selection = SidebarItem.allNotes
 
     private final class Node {
@@ -61,7 +62,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         outline.dataSource = self
         outline.delegate = self
         outline.registerForDraggedTypes([DragItem.noteType, DragItem.notebookType])
-        outline.setAccessibilityLabel("Notebooks and tags")
+        outline.setAccessibilityLabel("Notebooks, statuses and tags")
         let scroll = NSScrollView()
         scroll.documentView = outline
         scroll.hasVerticalScroller = true
@@ -206,7 +207,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         cell.imageView?.image = item.image
         // Set, because the system would turn the selected item blue.
         cell.textField?.textColor = Theme.ink
-        cell.imageView?.contentTintColor = .secondaryLabelColor
+        cell.imageView?.contentTintColor = Theme.support
         cell.show(count: contents?.counts.count(of: item) ?? 0)
         return cell
     }
@@ -240,7 +241,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 target: nil, action: #selector(MainWindowController.newNotebook(_:)))
             add.isBordered = false
             add.symbolConfiguration = .init(pointSize: 11, weight: .medium)
-            add.contentTintColor = .secondaryLabelColor
+            add.contentTintColor = Theme.support
             add.toolTip = "New Notebook (⇧⌘N)"
             add.widthAnchor.constraint(equalToConstant: 22).isActive = true
             add.heightAnchor.constraint(equalToConstant: 19).isActive = true
@@ -318,8 +319,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     ) -> Bool {
         let drops = drops(info, on: item)
         guard let target = drops.first?.target else { return false }
-        onDrop(drops.map(\.dragged), target)
-        return true
+        return onDrop(drops.map(\.dragged), target)
     }
 
     private func drops(_ info: NSDraggingInfo, on item: Any?) -> [(dragged: DragItem, target: SidebarItem)] {
@@ -335,7 +335,7 @@ private final class SidebarCell: NSTableCellView {
     func show(count number: Int) {
         count.stringValue = number == 0 ? "" : number.formatted()
         count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        count.textColor = .tertiaryLabelColor
+        count.textColor = Theme.support
         count.setAccessibilityLabel(number == 1 ? "1 note" : "\(number) notes")
     }
 }

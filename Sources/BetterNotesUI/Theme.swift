@@ -13,6 +13,11 @@ enum Theme {
         return base.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: 28) } ?? base
     }()
 
+    /// Smaller and quieter text. Readable on every background here, including a focused selection (WCAG AA).
+    static let support = color(light: 0x655E52, dark: 0xBDB7AA)
+    /// Markdown's own characters and link addresses. Quiet, but part of the text, so just as readable on the page.
+    static let marker = color(light: 0x70695E, dark: 0x99948A)
+    /// Only for decoration, never for text.
     static let faint = color(light: 0xA9A498, dark: 0x6F6B62)
     static let link = color(light: 0x1F6F8B, dark: 0x7CC0D6)
     static let codeFill = color(light: 0xF2EFE6, dark: 0x282622)
@@ -81,7 +86,7 @@ extension NoteStatus {
     /// Each status has its own shape as well as colour.
     var image: NSImage? {
         let (symbol, colors): (String, [NSColor]) = switch self {
-        case .none: ("circle.dashed", [.tertiaryLabelColor])
+        case .none: ("circle.dashed", [Theme.support])
         case .active: ("circle.lefthalf.filled", [.systemBlue])
         case .onHold: ("pause.circle.fill", [.white, .systemOrange])
         case .completed: ("checkmark.circle.fill", [.white, .systemGreen])
@@ -97,6 +102,7 @@ final class EmptyView: NSStackView {
     private let icon = NSImageView()
     private let title = NSTextField(wrappingLabelWithString: "")
     private let hint = NSTextField(wrappingLabelWithString: "")
+    let button = NSButton(title: "", target: nil, action: #selector(MainWindowController.newNote(_:)))
 
     var text: String { title.stringValue }
 
@@ -107,20 +113,23 @@ final class EmptyView: NSStackView {
         icon.symbolConfiguration = .init(pointSize: 26, weight: .light)
         icon.contentTintColor = Theme.faint
         title.font = .systemFont(ofSize: 13, weight: .medium)
-        title.textColor = .secondaryLabelColor
+        title.textColor = Theme.support
         hint.font = .systemFont(ofSize: 12)
-        hint.textColor = .secondaryLabelColor
+        hint.textColor = Theme.support
         for label in [title, hint] {
             label.alignment = .center
             label.isSelectable = false
         }
-        setViews([icon, title, hint], in: .center)
+        setViews([icon, title, hint, button], in: .center)
+        setCustomSpacing(14, after: hint)
         setCustomSpacing(10, after: icon)
     }
 
     required init?(coder: NSCoder) { fatalError("Built in code") }
 
-    func show(_ title: String, hint: String = "", symbol: String? = nil) {
+    func show(_ title: String, hint: String = "", symbol: String? = nil, newNote: String? = nil) {
+        button.title = newNote ?? ""
+        button.isHidden = newNote == nil
         self.title.stringValue = title
         self.hint.stringValue = hint
         self.hint.isHidden = hint.isEmpty
@@ -143,10 +152,19 @@ final class EmptyView: NSStackView {
 /// Selected rows in the app's own colours, a little stronger in the list that has the keyboard.
 final class SelectionRow: NSTableRowView {
     var inset = NSSize.zero
+    /// For a list steered from a text field, which never has the keyboard itself.
+    var alwaysMarked = false
 
     override func drawSelection(in dirtyRect: NSRect) {
+        let area = bounds.insetBy(dx: inset.width, dy: inset.height)
         (hasKeyboard ? Theme.focusedSelection : Theme.selection).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: inset.width, dy: inset.height), xRadius: 8, yRadius: 8).fill()
+        NSBezierPath(roundedRect: area, xRadius: 8, yRadius: 8).fill()
+        guard hasKeyboard || alwaysMarked else { return }
+        // The two fills are close, so a bar shows where the keyboard is.
+        Theme.pin.setFill()
+        let height = min(area.height - 12, 28)
+        let bar = NSRect(x: area.minX + 3, y: area.midY - height / 2, width: 3, height: height)
+        NSBezierPath(roundedRect: bar, xRadius: 1.5, yRadius: 1.5).fill()
     }
 
     private var hasKeyboard = false
