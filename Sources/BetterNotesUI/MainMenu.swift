@@ -98,6 +98,20 @@ func makeMainMenu(moveMenu: NSMenuDelegate) -> NSMenu {
         .separator(),
         item("Check Spelling While Typing", #selector(NSTextView.toggleContinuousSpellChecking(_:))),
     ])
+    func heading(_ title: String, _ level: Int) -> NSMenuItem {
+        item(title, #selector(NoteTextView.setHeading(_:)), "\(level)", [.command, .option], tag: level)
+    }
+    _ = add("Format", [
+        item("Bold", #selector(NoteTextView.toggleStrong(_:)), "b"),
+        item("Italic", #selector(NoteTextView.toggleEmphasis(_:)), "i"),
+        item("Strikethrough", #selector(NoteTextView.toggleStrikethrough(_:)), "x", [.command, .shift]),
+        item("Code", #selector(NoteTextView.toggleCode(_:)), "e"),
+        item("Link", #selector(NoteTextView.insertLink(_:)), "k"),
+        .separator(),
+        heading("Heading 1", 1), heading("Heading 2", 2), heading("Heading 3", 3), heading("Plain Text", 0),
+        .separator(),
+        item("Tick or Untick Task", #selector(NoteTextView.toggleTask(_:)), "\r"),
+    ])
     _ = add("Note", makeNoteItems(moveMenu: moveMenu))
     _ = add("View", [
         item("Show or Hide Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]),
