@@ -4,7 +4,9 @@ set -euo pipefail
 cd "${0:A:h}/.."
 
 target=/Applications/BetterNotes.app
-if [[ -e $target && "$(defaults read $target/Contents/Info CFBundleIdentifier 2>/dev/null)" != local.betternotes.app ]]; then
+installed=$(defaults read $target/Contents/Info CFBundleIdentifier 2>/dev/null || true)
+# The second is the identifier used before the first release.
+if [[ -e $target && $installed != dev.visvesh.betternotes && $installed != local.betternotes.app ]]; then
   echo "error: $target is a different app, so it was left alone" >&2
   exit 1
 fi

@@ -78,7 +78,7 @@ The MCP server will use the same storage code, so it follows the same rules.
 
 The index holds the words in each note. Tags, status, notebook and title are filtered in
 memory, so they never lag behind the files. The index lives in
-`~/Library/Caches/local.betternotes.app`.
+`~/Library/Caches/dev.visvesh.betternotes`.
 
 The files own all note data. The index and the in-memory list are copies that can
 be thrown away.

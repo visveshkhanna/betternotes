@@ -11,7 +11,7 @@ final class NoteIndex {
 
     static func location(for root: URL) -> URL {
         let name = SHA256.hash(data: Data(root.path.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        return .cachesDirectory.appending(path: "local.betternotes.app/\(name).sqlite")
+        return .cachesDirectory.appending(path: "\(AppIdentity.bundleID)/\(name).sqlite")
     }
 
     /// Opens the index for writing, making or rebuilding it if needed.

@@ -3,6 +3,7 @@ import BetterNotesCore
 
 @MainActor
 public func runBetterNotes() {
+    AppIdentity.adoptEarlierSettings()
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
