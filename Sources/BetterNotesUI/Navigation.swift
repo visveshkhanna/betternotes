@@ -65,7 +65,7 @@ extension MainWindowController {
         }
         items.places = snapshot.notebooks.sorted { $0.relativePath < $1.relativePath }.map { place(.notebook($0), "Notebook") }
             + snapshot.tags.map { place(.tag($0), "Tag") }
-            + NoteStatus.allCases.filter { $0 != .none && snapshot.statuses.contains($0) }.map { place(.status($0), "Status") }
+            + NoteStatus.allCases.filter { $0 != .none }.map { place(.status($0), "Status") }
             + [place(.allNotes, ""), place(.trash, "")]
 
         if selected != nil {

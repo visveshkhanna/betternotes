@@ -99,7 +99,7 @@ struct MarkdownRenderer {
                 isCode = true
                 blocks.insert(Self.box(Theme.codeFill, padding: 12), at: 0)
             case .blockQuote:
-                color = .secondaryLabelColor
+                color = Theme.support
                 blocks.insert(quote(component.identity), at: 0)
             case .thematicBreak:
                 addRule()
@@ -158,11 +158,11 @@ struct MarkdownRenderer {
         text.deleteCharacters(in: NSRange(location: 0, length: start.utf16.count))
         if isDone {
             text.addAttribute(
-                .foregroundColor, value: NSColor.secondaryLabelColor, range: NSRange(location: 0, length: text.length))
+                .foregroundColor, value: Theme.support, range: NSRange(location: 0, length: text.length))
         }
         defer { tasksSeen += 1 }
         return NSAttributedString(string: isDone ? "☑" : "☐", attributes: [
-            .font: Fonts.font(size: size, traits: []), .foregroundColor: isDone ? NSColor.secondaryLabelColor : Theme.pin,
+            .font: Fonts.font(size: size, traits: []), .foregroundColor: isDone ? Theme.support : Theme.pin,
             .link: URL(string: "\(Self.taskScheme):\(tasksSeen)")!,
         ])
     }
@@ -311,7 +311,7 @@ struct MarkdownRenderer {
                 attributes[.link] = link
             } else if run.imageURL != nil {
                 text = "[image: \(text)]"
-                attributes[.foregroundColor] = NSColor.secondaryLabelColor
+                attributes[.foregroundColor] = Theme.support
             }
             result.append(NSAttributedString(
                 string: text.replacingOccurrences(of: "\n", with: "\u{2028}"), attributes: attributes))

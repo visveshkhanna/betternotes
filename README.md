@@ -23,7 +23,9 @@ To use another folder, open Settings (⌘,).
 - ⌘-click or ⇧-click notes in the list to move, tag, pin or trash several at once.
 - Narrow a search with `tag:travel`, `status:active`, `book:Work`, `title:plan` or
   `body:kyoto`. Use quotes for exact words and `-` to leave something out.
-- Drag notes and notebooks onto the sidebar to move them.
+- Give a note a status (Active, On Hold, Completed or Dropped) from the control under its
+  title or with ⌃⌘1 to ⌃⌘4. The sidebar lists the notes with each status.
+- Drag notes onto a notebook, status or tag in the sidebar. Notebooks can be dragged too.
 - Click `[ ]` to tick a task, and ⌘-click a link to open it.
 
 ## Work on it

@@ -174,6 +174,8 @@ final class NoteCell: NSTableCellView {
     private let detail = NSTextField(labelWithString: "")
     private let preview = NSTextField(wrappingLabelWithString: "")
     private let extra = NSTextField(labelWithString: "")
+    private var belowPreview: NSLayoutConstraint!
+    private var belowExtra: NSLayoutConstraint!
     private let pin = NSImageView(image: NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "Pinned")!)
 
     init() {
@@ -183,28 +185,34 @@ final class NoteCell: NSTableCellView {
         title.lineBreakMode = .byTruncatingTail
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         preview.font = .systemFont(ofSize: 12)
-        preview.textColor = .secondaryLabelColor
+        preview.textColor = Theme.support
         preview.maximumNumberOfLines = 2
         preview.lineBreakMode = .byWordWrapping
         preview.cell?.truncatesLastVisibleLine = true
         preview.isSelectable = false
         preview.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detail.font = .systemFont(ofSize: 11)
-        detail.textColor = .tertiaryLabelColor
+        detail.textColor = Theme.support
         extra.font = .systemFont(ofSize: 11)
-        extra.textColor = .tertiaryLabelColor
+        extra.textColor = Theme.support
         extra.lineBreakMode = .byTruncatingTail
         extra.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         pin.contentTintColor = Theme.pin
         pin.symbolConfiguration = .init(pointSize: 9, weight: .regular)
         heading.spacing = 4
         status.symbolConfiguration = .init(pointSize: 11, weight: .regular)
+        // Short notes sit in the middle of the row instead of leaving a gap below.
+        let content = NSLayoutGuide()
+        addLayoutGuide(content)
         for view in [heading, detail, preview, pin, extra] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
+        belowPreview = content.bottomAnchor.constraint(equalTo: preview.bottomAnchor)
+        belowExtra = content.bottomAnchor.constraint(equalTo: extra.bottomAnchor)
         NSLayoutConstraint.activate([
-            heading.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+            content.centerYAnchor.constraint(equalTo: centerYAnchor),
+            heading.topAnchor.constraint(equalTo: content.topAnchor),
             heading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             heading.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -6),
             pin.centerYAnchor.constraint(equalTo: title.centerYAnchor),
@@ -240,6 +248,9 @@ final class NoteCell: NSTableCellView {
             ((note.tasksTotal > 0 ? ["\(note.tasksDone) of \(note.tasksTotal) tasks done"] : []) + note.tags)
                 .joined(separator: ", "))
         extra.isHidden = facts.isEmpty || excerpt != nil
+        belowPreview.isActive = false
+        belowExtra.isActive = false
+        (extra.isHidden ? belowPreview : belowExtra)?.isActive = true
         preview.maximumNumberOfLines = extra.isHidden ? 2 : 1
         let calendar = Calendar.current
         detail.stringValue = calendar.isDateInToday(date)
