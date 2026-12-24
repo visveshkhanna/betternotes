@@ -1,5 +1,5 @@
 /** A screenshot of the app in the reader's theme. */
-export function Window({ name, alt, eager = false, className = '' }: { name: string; alt: string; eager?: boolean; className?: string }) {
+export function Window({ name, alt, className = '' }: { name: string; alt: string; className?: string }) {
   const size = name === 'quickopen' ? { width: 1160, height: 816 } : { width: 2360, height: 1480 };
   return (
     <span className={`window not-prose block ${className}`}>
@@ -10,7 +10,7 @@ export function Window({ name, alt, eager = false, className = '' }: { name: str
           src={`/screens/${name}-${theme}.webp`}
           alt={alt}
           {...size}
-          loading={eager ? 'eager' : 'lazy'}
+          loading="lazy"
           className={`h-auto w-full ${theme === 'light' ? 'dark:hidden' : 'hidden dark:block'}`}
         />
       ))}

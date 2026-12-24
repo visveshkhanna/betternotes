@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { Demo } from '@/components/demo/demo';
 import { DownloadButton } from '@/components/download';
 import { Keys } from '@/components/keys';
 import { Window } from '@/components/window';
@@ -20,11 +21,7 @@ export default function HomePage() {
         <p className="mt-4 text-sm text-fd-muted-foreground">Free and open source. macOS 15 or later, Apple silicon and Intel.</p>
       </section>
 
-      <Window
-        name="hero"
-        eager
-        alt="BetterNotes with its sidebar of notebooks, statuses and tags, a list of notes, and a project note open in the editor"
-      />
+      <Demo />
 
       <OnDisk />
 

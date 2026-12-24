@@ -63,6 +63,7 @@ npm install
 npm run dev            # http://localhost:3000
 npm run build          # static site in out/
 npm run check-links    # after a build
+npm test               # the home page's working copy of the app
 npm run preview        # the built site under wrangler, as Cloudflare serves it
 ```
 
@@ -72,6 +73,11 @@ changelog (from `CHANGELOG.md`) and the keyboard shortcuts (from
 `apps/docs/shortcuts.json`, which is the app's own menus). After changing a menu,
 run `UPDATE_SHORTCUTS=1 scripts/test --filter ShortcutsFile` and commit the file;
 the tests fail while it is out of date.
+
+The window on the home page is a working copy of the app (`components/demo`, with
+its logic in `lib/demo`). Its notes come from `apps/docs/samples.json`, which is
+the app's own sample notes. After changing those, run
+`UPDATE_SAMPLES=1 scripts/test --filter SampleNotesFile` and commit the file.
 
 Cloudflare Workers Builds deploys on every push to `main`.
 

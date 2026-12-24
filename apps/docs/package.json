@@ -5,12 +5,16 @@
   "scripts": {
     "dev": "node scripts/sync.mjs && next dev",
     "build": "node scripts/sync.mjs && next build",
+    "test": "node --test 'lib/**/*.test.ts'",
     "check-links": "node scripts/check-links.mjs",
     "types:check": "node scripts/sync.mjs && next typegen && tsc --noEmit",
     "preview": "wrangler dev",
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
     "@fontsource/newsreader": "^5.3.1",
     "cn": "^0.5.2",
     "fumadocs-core": "16.19.7",
@@ -18,12 +22,16 @@
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.19.7",
     "geist": "^1.9.2",
     "lucide-react": "^1.82.0",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-gfm": "^3.1.0",
+    "micromark-extension-gfm": "^3.0.0",
     "next": "16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
+    "@types/mdast": "^4.0.4",
     "@types/mdx": "^2.0.14",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
