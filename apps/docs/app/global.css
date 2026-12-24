@@ -1,0 +1,98 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-serif: 'Newsreader', ui-serif, Georgia, serif;
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+html > body[data-scroll-locked] {
+  margin-right: 0px !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+/* The app's own colours (apps/macos/Sources/BetterNotesUI/Theme.swift). */
+:root {
+  --color-fd-background: #fcfbf7;
+  --color-fd-foreground: #26241f;
+  --color-fd-muted: #f2efe6;
+  --color-fd-muted-foreground: #655e52;
+  --color-fd-card: #f6f3eb;
+  --color-fd-card-foreground: #26241f;
+  --color-fd-popover: #fcfbf7;
+  --color-fd-popover-foreground: #26241f;
+  --color-fd-secondary: #f2efe6;
+  --color-fd-secondary-foreground: #26241f;
+  --color-fd-accent: #ebe5d6;
+  --color-fd-accent-foreground: #26241f;
+  --color-fd-border: #dad5c8;
+  --color-fd-primary: #a84c1a;
+  --color-fd-primary-foreground: #fff;
+  --color-fd-ring: #b4541e;
+}
+.dark {
+  --color-fd-background: #1d1c1a;
+  --color-fd-foreground: #e4e1d9;
+  --color-fd-muted: #282622;
+  --color-fd-muted-foreground: #bdb7aa;
+  --color-fd-card: #232220;
+  --color-fd-card-foreground: #e4e1d9;
+  --color-fd-popover: #232220;
+  --color-fd-popover-foreground: #e4e1d9;
+  --color-fd-secondary: #282622;
+  --color-fd-secondary-foreground: #e4e1d9;
+  --color-fd-accent: #3b372f;
+  --color-fd-accent-foreground: #e4e1d9;
+  --color-fd-border: #3a3731;
+  --color-fd-primary: #e58b52;
+  --color-fd-primary-foreground: #1d1c1a;
+  --color-fd-ring: #e58b52;
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--font-mono);
+}
+
+h1 {
+  font-family: var(--font-serif);
+  font-weight: 500;
+}
+
+/* The app window. The screenshots keep the window's own rounded corners, and
+   the outline comes first, or the shadow would be outlined too. */
+.window {
+  filter: drop-shadow(0 0 1px rgb(38 36 31 / 0.5)) drop-shadow(0 20px 30px rgb(38 36 31 / 0.2));
+}
+.dark .window {
+  filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.4)) drop-shadow(0 20px 30px rgb(0 0 0 / 0.5));
+}
+
+.keycap {
+  display: inline-flex;
+  min-width: 1.75em;
+  height: 1.75em;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.4em;
+  border-radius: 0.35em;
+  border: 1px solid var(--color-fd-border);
+  border-bottom-width: 2px;
+  background: var(--color-fd-card);
+  color: var(--color-fd-foreground);
+  font-size: 0.85em;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.prose kbd.keycap {
+  margin: 0;
+  box-shadow: none;
+}
