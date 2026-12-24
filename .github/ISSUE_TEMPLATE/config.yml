@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://betternotes.visvesh.dev/docs
+    about: Guides, shortcuts and troubleshooting.
+  - name: Report a security vulnerability
+    url: https://github.com/visveshkhanna/betternotes/security/advisories/new
+    about: Report it privately, as described in the security policy.

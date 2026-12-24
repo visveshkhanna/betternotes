@@ -1,0 +1,45 @@
+name: Release
+
+# Push a tag like v0.1.0 after `scripts/version set 0.1.0` and a CHANGELOG entry.
+# Nothing is published unless the tests pass and the disk image builds.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Test, build and publish
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Version, tag and changelog agree
+        run: scripts/version check "$GITHUB_REF_NAME"
+      - run: scripts/test
+      - run: scripts/package
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: build/*.dmg
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/version notes > notes.md
+          cat .github/release-notes-footer.md >> notes.md
+          options=(--verify-tag --title "BetterNotes ${GITHUB_REF_NAME#v}" --notes-file notes.md)
+          case "$GITHUB_REF_NAME" in *-*) options+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" "${options[@]}" build/*.dmg
