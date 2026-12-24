@@ -33,6 +33,12 @@ public struct EditingSession: Sendable {
         if state == .clean { state = .edited }
     }
 
+    public mutating func changeHeader(_ change: (inout FrontMatter) -> Void) {
+        let old = header
+        change(&header)
+        if header != old { edited() }
+    }
+
     public mutating func moved(to path: NotePath) {
         self.path = path
     }

@@ -1,4 +1,5 @@
 import AppKit
+import BetterNotesCore
 
 @MainActor
 enum Theme {
@@ -29,6 +30,31 @@ enum Theme {
         }
         let (light, dark) = (rgb(light), rgb(dark))
         return NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
+    }
+}
+
+extension NoteStatus {
+    var label: String {
+        switch self {
+        case .none: "No Status"
+        case .active: "Active"
+        case .onHold: "On Hold"
+        case .completed: "Completed"
+        case .dropped: "Dropped"
+        }
+    }
+
+    /// Each status has its own shape as well as colour.
+    var image: NSImage? {
+        let (symbol, color): (String, NSColor) = switch self {
+        case .none: ("circle.dashed", .tertiaryLabelColor)
+        case .active: ("circle.lefthalf.filled", .systemBlue)
+        case .onHold: ("pause.circle.fill", .systemOrange)
+        case .completed: ("checkmark.circle.fill", .systemGreen)
+        case .dropped: ("xmark.circle.fill", .systemGray)
+        }
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
+            .withSymbolConfiguration(.init(hierarchicalColor: color))
     }
 }
 

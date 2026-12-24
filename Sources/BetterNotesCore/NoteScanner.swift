@@ -10,6 +10,9 @@ public struct LibrarySnapshot: Sendable {
     /// Pinned notes first, then the most recently changed.
     public fileprivate(set) var library: [NoteSummary] = []
     public fileprivate(set) var trash: [NoteSummary] = []
+    /// Tags and statuses in use outside the trash.
+    public fileprivate(set) var tags: [String] = []
+    public fileprivate(set) var statuses: Set<NoteStatus> = []
 
     public init() {}
 
@@ -25,6 +28,8 @@ public struct LibrarySnapshot: Sendable {
         }
         library = sorted.filter { $0.path.area == .library }
         trash = sorted.filter { $0.path.area == .trash }
+        statuses = Set(library.map(\.status))
+        tags = Set(library.lazy.flatMap(\.tags)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 }
 

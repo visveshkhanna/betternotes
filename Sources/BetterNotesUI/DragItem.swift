@@ -1,0 +1,36 @@
+import AppKit
+import BetterNotesCore
+
+/// What can be dragged onto the sidebar.
+enum DragItem: Equatable {
+    case note(NotePath)
+    case notebook(NotebookPath)
+
+    static let noteType = NSPasteboard.PasteboardType("local.betternotes.note")
+    static let notebookType = NSPasteboard.PasteboardType("local.betternotes.notebook")
+
+    /// With a file, the note can also be dropped into Finder or another app.
+    func pasteboardItem(file: URL? = nil) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        switch self {
+        case .note(let path):
+            // Only notes in the library can be moved between notebooks.
+            if path.area == .library { item.setString(path.relativePath, forType: Self.noteType) }
+        case .notebook(let path):
+            item.setString(path.relativePath, forType: Self.notebookType)
+        }
+        if let file { item.setString(file.absoluteString, forType: .fileURL) }
+        return item
+    }
+
+    init?(_ pasteboard: NSPasteboard) {
+        if let text = pasteboard.string(forType: Self.noteType), let path = NotePath(text) {
+            self = .note(path)
+        } else if let text = pasteboard.string(forType: Self.notebookType),
+                  let path = NotebookPath(components: text.split(separator: "/").map(String.init)) {
+            self = .notebook(path)
+        } else {
+            return nil
+        }
+    }
+}

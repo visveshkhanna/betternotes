@@ -35,6 +35,7 @@ public enum NoteStoreError: LocalizedError, Equatable {
     case missing
     case notText
     case conflict
+    case nameTaken(String)
     case system(Int32)
 
     public var errorDescription: String? {
@@ -42,6 +43,7 @@ public enum NoteStoreError: LocalizedError, Equatable {
         case .missing: "The note is no longer there."
         case .notText: "The file isn't UTF-8 text, so it can't be opened as a note."
         case .conflict: "The note was changed by another program."
+        case .nameTaken(let name): "There is already a notebook called “\(name)” there."
         case .system(let code): String(cString: strerror(code))
         }
     }
@@ -208,14 +210,23 @@ public struct NoteStore: Sendable {
     public func rename(_ path: NotePath, to title: String) throws -> NotePath {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return path }
-        return try locked { try renameLocked(path, to: title) }
+        return try locked { try place(path, title: title, in: path.notebook) }
     }
 
-    private func renameLocked(_ path: NotePath, to title: String) throws -> NotePath {
+    /// Moves a note to another notebook. Its title stays the same even if the file name is taken there.
+    public func move(_ path: NotePath, to notebook: NotebookPath) throws -> NotePath {
+        guard path.area == .library, path.notebook != notebook else { return path }
+        let title = NoteDocument(text: try read(path).text).header.title ?? path.stem
+        try Self.makeFolder(folderPath(notebook, area: .library))
+        return try locked { try place(path, title: title, in: notebook) }
+    }
+
+    private func place(_ path: NotePath, title: String, in notebook: NotebookPath) throws -> NotePath {
         let stem = Self.fileStem(for: title)
         // Move first: the final file name decides whether the header needs the title.
         let newPath = try place(
-            filePath(path), stem: stem, notebook: path.notebook, area: path.area, current: path)
+            filePath(path), stem: stem, notebook: notebook, area: path.area,
+            current: path.notebook == notebook ? path : nil)
         let note = try read(newPath)
         var document = NoteDocument(text: note.text)
         let wanted = newPath.stem == title ? nil : title
@@ -233,6 +244,62 @@ public struct NoteStore: Sendable {
 
     public func restore(_ path: NotePath) throws -> NotePath {
         try transfer(path, to: .library)
+    }
+
+    // MARK: Notebooks
+
+    /// Creates a notebook, adding a number to the name if it's taken.
+    public func createNotebook(named name: String, in parent: NotebookPath) throws -> NotebookPath {
+        try Self.makeFolder(folderPath(parent, area: .library))
+        for number in 1...10_000 {
+            let base = Self.fileStem(for: name)
+            guard let candidate = NotebookPath(components: parent.components + [number == 1 ? base : "\(base) \(number)"])
+            else { throw NoteStoreError.system(EINVAL) }
+            if mkdir(folderPath(candidate, area: .library), 0o755) == 0 { return candidate }
+            guard errno == EEXIST else { throw NoteStoreError.system(errno) }
+        }
+        throw NoteStoreError.system(EEXIST)
+    }
+
+    public func renameNotebook(_ notebook: NotebookPath, to name: String) throws -> NotebookPath {
+        guard let parent = notebook.parent else { return notebook }
+        return try moveNotebook(notebook, to: parent, name: Self.fileStem(for: name))
+    }
+
+    public func moveNotebook(_ notebook: NotebookPath, to parent: NotebookPath) throws -> NotebookPath {
+        try moveNotebook(notebook, to: parent, name: notebook.name)
+    }
+
+    private func moveNotebook(_ notebook: NotebookPath, to parent: NotebookPath, name: String) throws -> NotebookPath {
+        guard !notebook.components.isEmpty, !notebook.contains(parent),
+              let destination = NotebookPath(components: parent.components + [name])
+        else { throw NoteStoreError.system(EINVAL) }
+        guard destination.relativePath != notebook.relativePath else { return notebook }
+        let (from, to) = (folderPath(notebook, area: .library), folderPath(destination, area: .library))
+        try locked {
+            var code = Self.renameWithoutReplacing(from, to)
+            if code == EEXIST, Self.isSameFile(from, to) { code = Darwin.rename(from, to) == 0 ? 0 : errno }
+            if code == EEXIST { throw NoteStoreError.nameTaken(name) }
+            guard code == 0 else { throw NoteStoreError.system(code) }
+        }
+        return destination
+    }
+
+    /// Moves a notebook and everything in it to the trash, including files that aren't notes.
+    public func moveToTrash(_ notebook: NotebookPath) throws {
+        guard let parent = notebook.parent else { return }
+        try Self.makeFolder(folderPath(parent, area: .trash))
+        try locked {
+            for number in 1...10_000 {
+                let name = number == 1 ? notebook.name : "\(notebook.name) \(number)"
+                guard let destination = NotebookPath(components: parent.components + [name]) else { break }
+                let code = Self.renameWithoutReplacing(
+                    folderPath(notebook, area: .library), folderPath(destination, area: .trash))
+                if code == 0 { return }
+                guard code == EEXIST else { throw NoteStoreError.system(code) }
+            }
+            throw NoteStoreError.system(EEXIST)
+        }
     }
 
     /// Hands everything in the app's trash to the macOS Trash. Nothing is erased.
