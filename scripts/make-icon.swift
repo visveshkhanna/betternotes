@@ -1,4 +1,4 @@
-// Draws Resources/AppIcon.icns. Run with: swift scripts/make-icon.swift
+// Draws apps/macos/Resources/AppIcon.icns. Run with: swift scripts/make-icon.swift
 import AppKit
 
 func color(_ value: Int) -> NSColor {
@@ -70,7 +70,7 @@ for size in [16, 32, 128, 256, 512] {
 }
 let tool = Process()
 tool.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
-tool.arguments = ["-c", "icns", set.path, "-o", "Resources/AppIcon.icns"]
+tool.arguments = ["-c", "icns", set.path, "-o", "apps/macos/Resources/AppIcon.icns"]
 try tool.run()
 tool.waitUntilExit()
 exit(tool.terminationStatus)
