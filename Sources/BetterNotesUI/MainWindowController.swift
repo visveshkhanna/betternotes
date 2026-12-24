@@ -14,6 +14,12 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
             }
         }
     }
+    /// The selected notes, when there is more than one. Then no note is open.
+    private(set) var several: [NotePath] = []
+    /// Until a newer list arrives, moved notes seem to be missing.
+    private var severalRevision = 0
+    var history = NoteHistory()
+    var quickOpenPanel: QuickOpenPanel?
     private var hasLoaded = false
     private var remembersLayout = false
 
@@ -23,7 +29,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
 
         let split = NSSplitViewController()
         let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
-        sidebarItem.minimumThickness = 160
+        sidebarItem.minimumThickness = 190
         sidebarItem.maximumThickness = 320
         let listItem = NSSplitViewItem(contentListWithViewController: list)
         listItem.minimumThickness = 270
@@ -38,12 +44,11 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         window.title = "BetterNotes"
-        window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.minSize = NSSize(width: 800, height: 420)
+        window.minSize = NSSize(width: 830, height: 420)
         window.contentViewController = split
         window.setContentSize(NSSize(width: 1160, height: 740))
         window.center()
@@ -51,6 +56,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
 
         if remembersLayout, let saved = ViewMode(rawValue: UserDefaults.standard.integer(forKey: "viewMode")) {
             editor.mode = saved
+            library.order = ListOrder(rawValue: UserDefaults.standard.integer(forKey: "listOrder")) ?? .edited
         }
         self.remembersLayout = remembersLayout
 
@@ -73,9 +79,17 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         list.onSelect = { [weak self] in self?.open($0, revealsMatch: true) }
         list.onSearch = { [weak self] in self?.search($0) }
         list.excerpt = { [weak self] in self?.excerpt(of: $0) }
-        editor.onPathChange = { [weak self] in
-            self?.selected = $0
-            self?.showList()
+        list.onSelectSeveral = { [weak self] in self?.select($0) }
+        editor.onPathChange = { [weak self] new in
+            guard let self else { return }
+            if let old = selected, let new { history.update { $0 == old ? new : $0 } }
+            selected = new
+            showList()
+        }
+        editor.metadata.notebook.choices.delegate = self
+        editor.several.move.choices.delegate = self
+        editor.several.onTags = { [weak self] new in
+            self?.changeHeaders { $0.tags += new.filter { [tags = $0.tags] in !tags.contains($0) } }
         }
         editor.onFilesChanged = { [weak library] in Task { await library?.refresh() } }
         editor.metadata.knownTags = { [weak library] in library?.snapshot.tags ?? [] }
@@ -108,11 +122,15 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         // Keep the last list on screen until the first results arrive.
         if isSearching, library.results == nil { return }
         let notes = library.results ?? library.notes(in: sidebar.selection)
+        dropMissing(from: notes)
+        window?.title = isSearching ? "Search Results" : sidebar.selection.name
+        window?.subtitle = !library.hasScanned && notes.isEmpty ? "" : notes.count == 1 ? "1 note" : "\(notes.count.formatted()) notes"
+        list.showsCreationDate = library.order == .created && !isSearching
         if selectFirst, !notes.contains(where: { $0.path == selected }) { open(firstNote(in: notes)) }
         let emptyMessage = library.problem ?? (
             isSearching ? "No notes match." : !library.hasScanned ? "" :
             sidebar.selection == .trash ? "The trash is empty." : "No notes here yet.")
-        list.show(notes, selected: selected, emptyMessage: emptyMessage, refreshesExcerpts: refreshesExcerpts)
+        list.show(notes, selected: targets, emptyMessage: emptyMessage, refreshesExcerpts: refreshesExcerpts)
     }
 
     /// At launch, the note that was open last time. Otherwise the first in the list.
@@ -124,12 +142,83 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
 
     private func open(_ path: NotePath?, revealsMatch: Bool = false) {
         if editor.open(path) {
+            several = []
+            editor.showsSeveral = false
             selected = path
+            if let path { history.visit(path) }
             if revealsMatch, !library.query.isEmpty { editor.reveal(library.query.bodyText) }
         } else {
             // The last note couldn't be saved, so stay on it.
-            list.select(selected)
+            list.select(targets)
         }
+    }
+
+    /// Opens a note wherever it is, switching to a list that has it.
+    func go(to path: NotePath) {
+        if !list.notes.contains(where: { $0.path == path }) {
+            list.clearSearch()
+            sidebar.select(path.area == .trash ? .trash : .allNotes)
+        }
+        open(path)
+        showList()
+    }
+
+    func show(_ item: SidebarItem) {
+        list.clearSearch()
+        sidebar.select(item)
+        showList(selectFirst: true)
+    }
+
+    // MARK: Several notes at once
+
+    /// The notes a command applies to.
+    private var targets: [NotePath] { several.isEmpty ? selected.map { [$0] } ?? [] : several }
+
+    private func select(_ paths: [NotePath]) {
+        guard let paths = settled(paths), editor.open(nil) else { return list.select(targets) }
+        selected = nil
+        several = paths
+        severalRevision = library.snapshot.revision
+        showSeveral()
+        list.select(several)
+    }
+
+    private func showSeveral() {
+        editor.showsSeveral = !several.isEmpty
+        let notes = several.map { library.snapshot.notes[$0] }
+        editor.several.show(
+            count: several.count, areAllPinned: notes.allSatisfy { $0?.pinned == true },
+            isTrash: several.first?.area == .trash)
+    }
+
+    /// Forgets selected notes that are no longer in the list.
+    private func dropMissing(from notes: [NoteSummary]) {
+        guard !several.isEmpty, library.snapshot.revision > severalRevision else { return }
+        let listed = Set(notes.lazy.map(\.path))
+        several.removeAll { !listed.contains($0) }
+        if several.count > 1 { showSeveral() } else { open(several.first ?? notes.first?.path) }
+    }
+
+    /// Saves the open note, which may rename it, and returns the paths as they are now. Nil if it couldn't be saved.
+    private func settled(_ paths: [NotePath]) -> [NotePath]? {
+        let old = selected
+        guard editor.prepareToLeave() else { return nil }
+        return paths.map { $0 == old ? selected ?? $0 : $0 }
+    }
+
+    /// Does as many as it can, then reports the first problem.
+    private func forEach(_ paths: [NotePath], _ work: (NotePath) throws -> Void) throws {
+        var problem: (any Error)?
+        for path in paths {
+            do { try work(path) } catch { problem = problem ?? error }
+        }
+        if let problem { throw problem }
+    }
+
+    private func changeHeaders(_ change: (inout FrontMatter) -> Void) {
+        if several.isEmpty { return editor.changeHeader(change) }
+        guard several.allSatisfy({ $0.area == .library }) else { return }
+        report { try forEach(several) { try library.store.changeHeader(of: $0, change) } }
     }
 
     // MARK: Search
@@ -159,6 +248,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
     }
 
     @objc func searchNotes(_ sender: Any?) {
+        sidePanes.last?.isCollapsed = false
         window?.makeFirstResponder(list.searchField)
     }
 
@@ -188,43 +278,100 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
     @objc func saveNote(_ sender: Any?) { editor.save() }
 
     @objc func trashNote(_ sender: Any?) {
-        guard let path = selected, path.area == .library, editor.prepareToLeave() else { return }
-        moveAway(selected ?? path) { try library.store.moveToTrash($0) }
+        if targets.first?.area == .library { trash(targets) }
     }
+
+    private func trash(_ paths: [NotePath]) { moveAway(paths) { try library.store.moveToTrash($0) } }
 
     @objc func restoreNote(_ sender: Any?) {
-        guard let path = selected, path.area == .trash else { return }
-        moveAway(path) { try library.store.restore($0) }
+        if targets.first?.area == .trash { moveAway(targets) { try library.store.restore($0) } }
     }
 
-    private func moveAway(_ path: NotePath, _ move: (NotePath) throws -> NotePath) {
+    private func moveAway(_ paths: [NotePath], _ move: (NotePath) throws -> NotePath) {
+        guard let paths = settled(paths) else { return }
         report {
-            let next = list.neighbor(of: path)
-            _ = try move(path)
-            open(next)
+            let next = list.neighbor(of: Set(paths))
+            var moved = Set<NotePath>()
+            defer { if !moved.isDisjoint(with: targets) { open(next) } }
+            try forEach(paths) {
+                _ = try move($0)
+                moved.insert($0)
+            }
         }
     }
 
-    @objc func togglePin(_ sender: Any?) { editor.changeHeader { $0.pinned.toggle() } }
+    @objc func duplicateNote(_ sender: Any?) {
+        guard let selected, selected.area == .library, editor.prepareToLeave() else { return }
+        report {
+            let path = self.selected ?? selected
+            let note = NoteDocument(text: try library.store.read(path).text)
+            var header = note.header
+            header.created = Date()
+            header.pinned = false
+            open(try library.store.create(
+                title: "\(note.header.title ?? path.stem) copy", in: path.notebook, body: note.body, header: header))
+            editor.focusTitle()
+        }
+    }
+
+    @objc func togglePin(_ sender: Any?) {
+        let pins = !areAllPinned
+        changeHeaders { $0.pinned = pins }
+    }
+
+    private var areAllPinned: Bool {
+        several.isEmpty ? editor.session?.header.pinned == true
+            : several.allSatisfy { library.snapshot.notes[$0]?.pinned == true }
+    }
 
     @objc func setStatus(_ sender: NSMenuItem) {
-        editor.changeHeader { $0.status = NoteStatus.allCases[sender.tag] }
+        changeHeaders { $0.status = NoteStatus.allCases[sender.tag] }
     }
 
-    @objc func editTags(_ sender: Any?) { window?.makeFirstResponder(editor.metadata.tags) }
+    @objc func editTags(_ sender: Any?) {
+        window?.makeFirstResponder(several.isEmpty ? editor.metadata.tags : editor.several.tags)
+    }
 
     @objc func moveNote(_ sender: NSMenuItem) {
-        guard let selected, let notebook = sender.representedObject as? NotebookPath else { return }
-        move(selected, to: notebook)
+        if let notebook = sender.representedObject as? NotebookPath { move(targets, to: notebook) }
     }
 
-    private func move(_ path: NotePath, to notebook: NotebookPath) {
-        let isOpen = path == selected
-        guard editor.prepareToLeave() else { return }
+    private func move(_ paths: [NotePath], to notebook: NotebookPath) {
+        guard let paths = settled(paths) else { return }
         report {
-            // Saving may have renamed the open note.
-            let new = try library.store.move(isOpen ? selected ?? path : path, to: notebook)
-            if isOpen { editor.fileMoved(to: new) }
+            defer { severalRevision = library.snapshot.revision }
+            try forEach(paths) { path in
+                let new = try library.store.move(path, to: notebook)
+                if path == selected { return editor.fileMoved(to: new) }
+                history.update { $0 == path ? new : $0 }
+                several = several.map { $0 == path ? new : $0 }
+            }
+        }
+    }
+
+    // MARK: Order and focus
+
+    @objc func sortNotes(_ sender: NSMenuItem) {
+        library.order = ListOrder(rawValue: sender.tag) ?? .edited
+        if remembersLayout { UserDefaults.standard.set(library.order.rawValue, forKey: "listOrder") }
+        showList()
+        // Rows show the date they are sorted by.
+        list.table.reloadData()
+        list.select(targets)
+        if let row = list.table.selectedRowIndexes.first { list.table.scrollRowToVisible(row) }
+    }
+
+    private var sidePanes: ArraySlice<NSSplitViewItem> {
+        ((contentViewController as? NSSplitViewController)?.splitViewItems ?? []).prefix(2)
+    }
+    private var isFocused: Bool { sidePanes.allSatisfy(\.isCollapsed) }
+
+    /// Hides everything but the note, or brings it back.
+    @objc func toggleFocus(_ sender: Any?) {
+        let hides = !isFocused
+        for pane in sidePanes { pane.isCollapsed = hides }
+        if hides, let view = editor.mode == .preview ? editor.preview?.textView : editor.textView {
+            window?.makeFirstResponder(view)
         }
     }
 
@@ -281,6 +428,10 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         report {
             let new = try work()
             sidebar.moved(notebook, to: new)
+            history.update {
+                $0.area == .library
+                    ? NotePath(notebook: $0.notebook.following(notebook, to: new), fileName: $0.fileName) ?? $0 : $0
+            }
             if let selected, selected.area == .library, notebook.contains(selected.notebook),
                let path = NotePath(notebook: selected.notebook.following(notebook, to: new), fileName: selected.fileName) {
                 editor.fileMoved(to: path)
@@ -313,12 +464,13 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         }
     }
 
-    func drop(_ dragged: DragItem, on target: SidebarItem) {
-        switch (dragged, target) {
-        case (.note(let path), .notebook(let notebook)): move(path, to: notebook)
-        case (.note(let path), .allNotes): move(path, to: .root)
-        case (.note(let path), .trash) where path == selected: trashNote(nil)
-        case (.note(let path), .trash): report { _ = try library.store.moveToTrash(path) }
+    func drop(_ dragged: [DragItem], on target: SidebarItem) {
+        let notes = dragged.compactMap { if case .note(let path) = $0 { path } else { nil } }
+        guard let first = dragged.first else { return }
+        switch (first, target) {
+        case (.note, .notebook(let notebook)): move(notes, to: notebook)
+        case (.note, .allNotes): move(notes, to: .root)
+        case (.note, .trash): trash(notes)
         case (.notebook(let path), .notebook(let parent)):
             relocate(path) { try library.store.moveNotebook(path, to: parent) }
         case (.notebook(let path), .allNotes): relocate(path) { try library.store.moveNotebook(path, to: .root) }
@@ -337,15 +489,15 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
                 title: notebook == .root ? "No Notebook" : notebook.name, action: #selector(moveNote(_:)), keyEquivalent: "")
             item.indentationLevel = max(0, notebook.components.count - 1)
             item.representedObject = notebook
-            item.state = selected?.notebook == notebook ? .on : .off
+            item.state = !targets.isEmpty && targets.allSatisfy { $0.notebook == notebook } ? .on : .off
             return item
         }
         if !notebooks.isEmpty { menu.insertItem(.separator(), at: 1) }
     }
 
     @objc func showInFinder(_ sender: Any?) {
-        guard let selected else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([library.store.url(for: selected)])
+        guard !targets.isEmpty else { return }
+        NSWorkspace.shared.activateFileViewerSelecting(targets.map(library.store.url))
     }
 
     @objc func emptyTrash(_ sender: Any?) {
@@ -358,7 +510,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
             report {
-                if self.selected?.area == .trash { self.open(nil) }
+                if self.targets.first?.area == .trash { self.open(nil) }
                 try self.library.store.emptyTrash()
             }
         }
@@ -377,22 +529,31 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         switch action {
         case #selector(trashNote(_:)), #selector(togglePin(_:)), #selector(setStatus(_:)), #selector(editTags(_:)),
              #selector(moveNote(_:)):
-            selected?.area == .library
+            targets.first?.area == .library
+        case #selector(duplicateNote(_:)): selected?.area == .library
+        case #selector(quickOpenHeadings(_:)): selected != nil
+        // Search results are ordered by how well they match.
+        case #selector(sortNotes(_:)): library.query.isEmpty
+        case #selector(goBack(_:)): history.next(-1, where: exists) != nil
+        case #selector(goForward(_:)): history.next(1, where: exists) != nil
         case #selector(renameNotebook(_:)), #selector(trashNotebook(_:)), #selector(newNotebookInside(_:)):
             sidebar.targetNotebook != nil
-        case #selector(restoreNote(_:)): selected?.area == .trash
-        case #selector(showInFinder(_:)): selected != nil
+        case #selector(restoreNote(_:)): targets.first?.area == .trash
+        case #selector(showInFinder(_:)): !targets.isEmpty
         case #selector(emptyTrash(_:)): library.snapshot.notes.keys.contains { $0.area == .trash }
         default: true
         }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        let header = editor.session?.header
-        if item.action == #selector(togglePin(_:)) { item.title = header?.pinned == true ? "Unpin" : "Pin" }
+        if item.action == #selector(togglePin(_:)) { item.title = areAllPinned ? "Unpin" : "Pin" }
         if item.action == #selector(setStatus(_:)) {
-            item.state = NoteStatus.allCases[item.tag] == header?.status ? .on : .off
+            let wanted = NoteStatus.allCases[item.tag]
+            item.state = (several.isEmpty ? editor.session?.header.status == wanted
+                : several.allSatisfy { library.snapshot.notes[$0]?.status == wanted }) ? .on : .off
         }
+        if item.action == #selector(sortNotes(_:)) { item.state = item.tag == library.order.rawValue ? .on : .off }
+        if item.action == #selector(toggleFocus(_:)) { item.state = isFocused ? .on : .off }
         if item.action == #selector(togglePreview(_:)) { item.state = editor.mode == .preview ? .on : .off }
         if item.action == #selector(toggleSideBySide(_:)) { item.state = editor.mode == .both ? .on : .off }
         return isEnabled(item.action)
@@ -404,9 +565,12 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
 
     private static let newNoteItem = NSToolbarItem.Identifier("newNote")
     private static let modeItem = NSToolbarItem.Identifier("viewMode")
+    private static let sortItem = NSToolbarItem.Identifier("sort")
+    private static let listSeparator = NSToolbarItem.Identifier("listSeparator")
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.modeItem, Self.newNoteItem]
+        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.sortItem, Self.listSeparator, .flexibleSpace,
+         Self.modeItem, Self.newNoteItem]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -429,6 +593,18 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
             group.selectedIndex = editor.mode.rawValue
             for (item, tip) in zip(group.subitems, ["Editor", "Side by Side (⌥⌘P)", "Preview (⇧⌘P)"]) { item.toolTip = tip }
             return group
+        }
+        if id == Self.listSeparator, let split = contentViewController as? NSSplitViewController {
+            return NSTrackingSeparatorToolbarItem(identifier: id, splitView: split.splitView, dividerIndex: 1)
+        }
+        if id == Self.sortItem {
+            let item = NSMenuToolbarItem(itemIdentifier: id)
+            item.label = "Sort"
+            item.toolTip = "Sort notes"
+            item.image = NSImage(systemSymbolName: "arrow.up.arrow.down", accessibilityDescription: "Sort notes")
+            item.showsIndicator = false
+            item.menu.items = makeSortItems()
+            return item
         }
         guard id == Self.newNoteItem else { return nil }
         let item = NSToolbarItem(itemIdentifier: id)

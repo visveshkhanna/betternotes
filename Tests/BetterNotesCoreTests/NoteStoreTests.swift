@@ -179,4 +179,11 @@ import Testing
         #expect(NotePath(".trash/a.md") == nil)
         #expect(NotePath("a.txt") == nil)
     }
+
+    @Test func changesOnlyTheHeaderOfAClosedNote() throws {
+        try library.write("---\nauthor: me  # keep\n---\n\nbody\r\n", to: "a.md")
+        try library.store.changeHeader(of: note("a.md")) { $0.pinned = true }
+        #expect(try library.text("a.md") == "---\nauthor: me  # keep\npinned: true\n---\n\nbody\r\n")
+        #expect(throws: NoteStoreError.missing) { try library.store.changeHeader(of: note("no.md")) { $0.pinned = true } }
+    }
 }

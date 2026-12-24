@@ -11,16 +11,26 @@ private func item(
     return item
 }
 
+@MainActor
+func makeStatusItems() -> [NSMenuItem] {
+    NoteStatus.allCases.enumerated().map { index, value in
+        let choice = item(value.label, #selector(MainWindowController.setStatus(_:)), "\(index)", [.command, .control], tag: index)
+        choice.image = value.image
+        return choice
+    }
+}
+
+@MainActor
+func makeSortItems() -> [NSMenuItem] {
+    ListOrder.allCases.map { item($0.label, #selector(MainWindowController.sortNotes(_:)), tag: $0.rawValue) }
+}
+
 /// The Note menu's contents, also shown when right-clicking a note.
 @MainActor
 func makeNoteItems(moveMenu: NSMenuDelegate) -> [NSMenuItem] {
     let status = item("Status", nil)
     status.submenu = NSMenu()
-    status.submenu?.items = NoteStatus.allCases.enumerated().map { index, value in
-        let choice = item(value.label, #selector(MainWindowController.setStatus(_:)), "\(index)", [.command, .control], tag: index)
-        choice.image = value.image
-        return choice
-    }
+    status.submenu?.items = makeStatusItems()
     let move = item("Move to", nil)
     move.submenu = NSMenu()
     move.submenu?.delegate = moveMenu
@@ -29,6 +39,7 @@ func makeNoteItems(moveMenu: NSMenuDelegate) -> [NSMenuItem] {
         status,
         item("Edit Tags", #selector(MainWindowController.editTags(_:)), "t", [.command, .shift]),
         move,
+        item("Duplicate", #selector(MainWindowController.duplicateNote(_:)), "d"),
         .separator(),
         item("Show in Finder", #selector(MainWindowController.showInFinder(_:)), "r", [.command, .shift]),
         .separator(),
@@ -119,9 +130,23 @@ func makeMainMenu(moveMenu: NSMenuDelegate) -> NSMenu {
         item("Tick or Untick Task", #selector(NoteTextView.toggleTask(_:)), "\r"),
     ])
     _ = add("Note", makeNoteItems(moveMenu: moveMenu))
+    _ = add("Go", [
+        item("Back", #selector(MainWindowController.goBack(_:)), "["),
+        item("Forward", #selector(MainWindowController.goForward(_:)), "]"),
+        .separator(),
+        item("Quick Open…", #selector(MainWindowController.quickOpen(_:)), "p"),
+        item("Go to Heading…", #selector(MainWindowController.quickOpenHeadings(_:)), "o", [.command, .shift]),
+        item("Run a Command…", #selector(MainWindowController.quickOpenCommands(_:)), "k", [.command, .shift]),
+    ])
+    let sort = item("Sort Notes By", nil)
+    sort.submenu = NSMenu(title: "Sort Notes By")
+    sort.submenu?.items = makeSortItems()
     _ = add("View", [
         item("Preview", #selector(MainWindowController.togglePreview(_:)), "p", [.command, .shift]),
         item("Editor and Preview Side by Side", #selector(MainWindowController.toggleSideBySide(_:)), "p", [.command, .option]),
+        item("Focus on Writing", #selector(MainWindowController.toggleFocus(_:)), "d", [.command, .shift]),
+        .separator(),
+        sort,
         .separator(),
         item("Bigger Text", #selector(AppDelegate.biggerText(_:)), "+"),
         biggerWithoutShift,

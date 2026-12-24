@@ -23,7 +23,12 @@ enum DragItem: Equatable {
         return item
     }
 
-    init?(_ pasteboard: NSPasteboard) {
+    /// Everything being dragged. Only notes can be dragged several at a time.
+    static func all(on pasteboard: NSPasteboard) -> [DragItem] {
+        (pasteboard.pasteboardItems ?? []).compactMap(DragItem.init)
+    }
+
+    private init?(_ pasteboard: NSPasteboardItem) {
         if let text = pasteboard.string(forType: Self.noteType), let path = NotePath(text) {
             self = .note(path)
         } else if let text = pasteboard.string(forType: Self.notebookType),

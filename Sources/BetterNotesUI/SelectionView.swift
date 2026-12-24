@@ -1,0 +1,59 @@
+import AppKit
+import BetterNotesCore
+
+/// Takes the editor's place while several notes are selected. The buttons send the same commands as the Note menu.
+final class SelectionView: NSStackView, NSTextFieldDelegate {
+    var onTags: ([String]) -> Void = { _ in }
+
+    let move = MenuButton(symbol: "folder", label: "Move to")
+    let tags = NSTextField()
+    private let heading = NSTextField(labelWithString: "")
+    private let status = MenuButton(symbol: "circle.lefthalf.filled", label: "Status")
+    private let pin = NSButton(title: "Pin", target: nil, action: #selector(MainWindowController.togglePin(_:)))
+    private let trash = NSButton(title: "Move to Trash", target: nil, action: #selector(MainWindowController.trashNote(_:)))
+    private let restore = NSButton(
+        title: "Restore from Trash", target: nil, action: #selector(MainWindowController.restoreNote(_:)))
+
+    init() {
+        super.init(frame: .zero)
+        orientation = .vertical
+        spacing = 18
+        heading.font = Theme.titleFont
+        heading.textColor = Theme.ink
+        for (button, title) in [(move, "Move to"), (status, "Status")] {
+            button.isBordered = true
+            button.title = title
+        }
+        status.choices.items = makeStatusItems()
+        for (button, symbol) in [(pin, "pin"), (trash, "trash"), (restore, "arrow.uturn.backward")] {
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            button.imagePosition = .imageLeading
+            button.symbolConfiguration = .init(pointSize: 11, weight: .regular)
+        }
+        tags.placeholderString = "Add tags to all, separated by commas"
+        tags.setAccessibilityLabel("Add tags to all")
+        tags.target = self
+        tags.action = #selector(tagsEntered(_:))
+        tags.cell?.sendsActionOnEndEditing = false
+        tags.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        let buttons = NSStackView(views: [move, status, pin, trash, restore])
+        buttons.spacing = 8
+        setViews([heading, buttons, tags], in: .center)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Built in code") }
+
+    func show(count: Int, areAllPinned: Bool, isTrash: Bool) {
+        heading.stringValue = "\(count.formatted()) notes selected"
+        pin.title = areAllPinned ? "Unpin" : "Pin"
+        for view in [move, status, pin, trash, tags] { view.isHidden = isTrash }
+        restore.isHidden = !isTrash
+    }
+
+    @objc private func tagsEntered(_ sender: Any?) {
+        let entered = tags.stringValue.split(separator: ",").map(MetadataBar.cleanTag).filter { !$0.isEmpty }
+        guard !entered.isEmpty else { return }
+        tags.stringValue = ""
+        onTags(entered)
+    }
+}

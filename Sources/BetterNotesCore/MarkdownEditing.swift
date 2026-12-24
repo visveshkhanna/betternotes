@@ -126,6 +126,41 @@ public enum MarkdownEditing {
     /// Where every task's box starts, from the top of the note, leaving out code blocks.
     public static func taskBoxes(in text: NSString) -> [Int] {
         var boxes: [Int] = []
+        eachLineOutsideCode(of: text) { line in
+            // Tasks can be inside quotes.
+            let content = line.drop { $0 == 0x20 || $0 == 0x09 || $0 == .quote }
+            if let box = ListItem(content)?.boxOffset { boxes.append(content.startIndex + box) }
+        }
+        return boxes
+    }
+
+    public struct Heading: Equatable, Sendable {
+        public let level: Int
+        public let title: String
+        public let location: Int
+    }
+
+    /// The `#` headings from the top of the note, leaving out code blocks.
+    public static func headings(in text: NSString) -> [Heading] {
+        var headings: [Heading] = []
+        eachLineOutsideCode(of: text) { line in
+            let content = line.drop { $0 == 0x20 }
+            let level = content.prefix { $0 == 0x23 }.count
+            let rest = content.dropFirst(level)
+            guard content.startIndex - line.startIndex < 4, (1...6).contains(level),
+                  rest.first.map({ $0 == 0x20 || $0 == 0x09 }) == true else { return }
+            var title = String(decoding: rest, as: UTF16.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            // "## Title ##" is the same heading as "## Title".
+            let end = title.reversed().prefix { $0 == "#" }.count
+            if end == title.count || title.dropLast(end).last == " " {
+                title = title.dropLast(end).trimmingCharacters(in: .whitespaces)
+            }
+            headings.append(Heading(level: level, title: title, location: line.startIndex))
+        }
+        return headings
+    }
+
+    private static func eachLineOutsideCode(of text: NSString, _ visit: (ArraySlice<UInt16>) -> Void) {
         var state = FenceState.none
         var characters = [UInt16](repeating: 0, count: text.length)
         text.getCharacters(&characters, range: NSRange(location: 0, length: text.length))
@@ -135,14 +170,9 @@ public enum MarkdownEditing {
             let line = characters[start..<end]
             let wasCode = state.isCode
             state = state.after(line).state
-            if !wasCode, !state.isCode {
-                // Tasks can be inside quotes.
-                let content = line.drop { $0 == 0x20 || $0 == 0x09 || $0 == .quote }
-                if let box = ListItem(content)?.boxOffset { boxes.append(content.startIndex + box) }
-            }
+            if !wasCode, !state.isCode { visit(line) }
             start = end
         }
-        return boxes
     }
 
     /// Adds formatting around the selection, or removes it if it's already there.

@@ -141,9 +141,25 @@ Settings, icon, install step, and speed and memory checks with 10,000 notes.
 Result: the list is on screen about 0.25 s after launch, or about 1 s the very first time.
 Memory is 43 MB at rest and 55–60 MB in use. Idle CPU is 0.1%. The app is 1.5 MB.
 
+### Getting around (added after comparing with Inkdrop)
+Inkdrop's public screenshots and docs were used for ideas about behaviour. Its look and
+code weren't copied.
+
+- Quick Open (⌘P) for notes, notebooks, tags, headings and every menu command.
+- Back and forward through opened notes, and a focus mode that hides the side panes.
+- Note counts in the sidebar, a heading and sort order for the list, and tags in its rows.
+- The open note shows its notebook, which can be changed there.
+- Move, tag, pin, set the status of, restore or trash several notes at once.
+
+Result with 10,000 notes: Quick Open appears in about 50 ms and a typed letter takes up to
+26 ms, including drawing. Sorting by title takes about 65 ms the first time. After that
+only changed notes are placed again, so typing isn't held up.
+
+Left for later: links between notes, which need to survive renames, and note templates.
+
 ### After version 1
 7. MCP server for Claude Code and Codex: search, read, create, safe edits.
-8. Images, Mermaid, math, backlinks, version history, maybe Vim keys.
+8. Images, Mermaid, math, links between notes and backlinks, templates, version history, maybe Vim keys.
 9. Sync, then possibly phone access.
 
 Not planned: accounts, billing, plugin marketplace, custom encryption.
