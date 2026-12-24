@@ -1,0 +1,255 @@
+[
+  {
+    "items" : [
+      {
+        "keys" : "⌘,",
+        "title" : "Settings…"
+      },
+      {
+        "keys" : "⌘H",
+        "title" : "Hide BetterNotes"
+      },
+      {
+        "keys" : "⌥⌘H",
+        "title" : "Hide Others"
+      },
+      {
+        "keys" : "⌘Q",
+        "title" : "Quit BetterNotes"
+      }
+    ],
+    "menu" : "BetterNotes"
+  },
+  {
+    "items" : [
+      {
+        "keys" : "⌘N",
+        "title" : "New Note"
+      },
+      {
+        "keys" : "⇧⌘N",
+        "title" : "New Notebook"
+      },
+      {
+        "keys" : "⌘S",
+        "title" : "Save"
+      },
+      {
+        "keys" : "⌘W",
+        "title" : "Close Window"
+      }
+    ],
+    "menu" : "File"
+  },
+  {
+    "items" : [
+      {
+        "keys" : "⌘Z",
+        "title" : "Undo"
+      },
+      {
+        "keys" : "⇧⌘Z",
+        "title" : "Redo"
+      },
+      {
+        "keys" : "⌘X",
+        "title" : "Cut"
+      },
+      {
+        "keys" : "⌘C",
+        "title" : "Copy"
+      },
+      {
+        "keys" : "⌘V",
+        "title" : "Paste"
+      },
+      {
+        "keys" : "⌘A",
+        "title" : "Select All"
+      },
+      {
+        "keys" : "⇧⌘F",
+        "title" : "Search All Notes"
+      },
+      {
+        "keys" : "⌘F",
+        "title" : "Find in Note…"
+      },
+      {
+        "keys" : "⌘G",
+        "title" : "Find Next"
+      },
+      {
+        "keys" : "⇧⌘G",
+        "title" : "Find Previous"
+      }
+    ],
+    "menu" : "Edit"
+  },
+  {
+    "items" : [
+      {
+        "keys" : "⌘B",
+        "title" : "Bold"
+      },
+      {
+        "keys" : "⌘I",
+        "title" : "Italic"
+      },
+      {
+        "keys" : "⇧⌘X",
+        "title" : "Strikethrough"
+      },
+      {
+        "keys" : "⌘E",
+        "title" : "Code"
+      },
+      {
+        "keys" : "⌘K",
+        "title" : "Link"
+      },
+      {
+        "keys" : "⌥⌘1",
+        "title" : "Heading 1"
+      },
+      {
+        "keys" : "⌥⌘2",
+        "title" : "Heading 2"
+      },
+      {
+        "keys" : "⌥⌘3",
+        "title" : "Heading 3"
+      },
+      {
+        "keys" : "⌥⌘0",
+        "title" : "Plain Text"
+      },
+      {
+        "keys" : "⌘↩",
+        "title" : "Tick or Untick Task"
+      }
+    ],
+    "menu" : "Format"
+  },
+  {
+    "items" : [
+      {
+        "keys" : "⌃⌘P",
+        "title" : "Pin"
+      },
+      {
+        "keys" : "⌃⌘0",
+        "title" : "Status: No Status"
+      },
+      {
+        "keys" : "⌃⌘1",
+        "title" : "Status: Active"
+      },
+      {
+        "keys" : "⌃⌘2",
+        "title" : "Status: On Hold"
+      },
+      {
+        "keys" : "⌃⌘3",
+        "title" : "Status: Completed"
+      },
+      {
+        "keys" : "⌃⌘4",
+        "title" : "Status: Dropped"
+      },
+      {
+        "keys" : "⇧⌘T",
+        "title" : "Edit Tags"
+      },
+      {
+        "keys" : "⌘D",
+        "title" : "Duplicate"
+      },
+      {
+        "keys" : "⇧⌘R",
+        "title" : "Show in Finder"
+      },
+      {
+        "keys" : "⇧⌘⌫",
+        "title" : "Move to Trash"
+      }
+    ],
+    "menu" : "Note"
+  },
+  {
+    "items" : [
+      {
+        "keys" : "⌘[",
+        "title" : "Back"
+      },
+      {
+        "keys" : "⌘]",
+        "title" : "Forward"
+      },
+      {
+        "keys" : "⌘P",
+        "title" : "Quick Open…"
+      },
+      {
+        "keys" : "⇧⌘O",
+        "title" : "Go to Heading…"
+      },
+      {
+        "keys" : "⇧⌘K",
+        "title" : "Run a Command…"
+      }
+    ],
+    "menu" : "Go"
+  },
+  {
+    "items" : [
+      {
+        "keys" : "⇧⌘P",
+        "title" : "Preview"
+      },
+      {
+        "keys" : "⌥⌘P",
+        "title" : "Editor and Preview Side by Side"
+      },
+      {
+        "keys" : "⇧⌘D",
+        "title" : "Focus on Writing"
+      },
+      {
+        "keys" : "⌘+",
+        "title" : "Bigger Text"
+      },
+      {
+        "keys" : "⌘-",
+        "title" : "Smaller Text"
+      },
+      {
+        "keys" : "⌘0",
+        "title" : "Standard Text Size"
+      },
+      {
+        "keys" : "⌃⌘S",
+        "title" : "Show or Hide Sidebar"
+      }
+    ],
+    "menu" : "View"
+  },
+  {
+    "items" : [
+      {
+        "keys" : "⌘M",
+        "title" : "Minimize"
+      }
+    ],
+    "menu" : "Window"
+  },
+  {
+    "items" : [
+      {
+        "keys" : "⌘?",
+        "title" : "Search and Shortcut Help"
+      }
+    ],
+    "menu" : "Help"
+  }
+]
