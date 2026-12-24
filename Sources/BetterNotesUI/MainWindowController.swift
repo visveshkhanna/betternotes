@@ -49,8 +49,14 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
         }
 
         library.onChange = { [weak self] in self?.libraryChanged() }
-        sidebar.onSelect = { [weak self] _ in self?.showList(selectFirst: true) }
-        list.onSelect = { [weak self] in self?.open($0) }
+        library.onResults = { [weak self] in self?.showList(refreshesExcerpts: true) }
+        sidebar.onSelect = { [weak self] _ in
+            self?.list.clearSearch()
+            self?.showList(selectFirst: true)
+        }
+        list.onSelect = { [weak self] in self?.open($0, revealsMatch: true) }
+        list.onSearch = { [weak self] in self?.search($0) }
+        list.excerpt = { [weak self] in self?.excerpt(of: $0) }
         editor.onPathChange = { [weak self] in
             self?.selected = $0
             self?.showList()
@@ -69,29 +75,68 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
         sidebar.show(library.snapshot.notebooks)
         editor.checkFile()
         showList(selectFirst: !hasLoaded)
-        hasLoaded = true
+        hasLoaded = library.hasScanned
     }
 
-    private func showList(selectFirst: Bool = false) {
-        let notes = library.notes(in: sidebar.selection)
+    private func showList(selectFirst: Bool = false, refreshesExcerpts: Bool = false) {
+        let isSearching = !library.query.isEmpty
+        sidebar.isMuted = isSearching && sidebar.selection != .trash
+        list.searchField.placeholderString = sidebar.selection == .trash ? "Search the trash" : "Search all notes"
+        // Keep the last list on screen until the first results arrive.
+        if isSearching, library.results == nil { return }
+        let notes = library.results ?? library.notes(in: sidebar.selection)
         if selectFirst, !notes.contains(where: { $0.path == selected }) { open(notes.first?.path) }
-        let emptyMessage = library.problem ?? (sidebar.selection == .trash ? "The trash is empty." : "No notes here yet.")
-        list.show(library.problem == nil || !notes.isEmpty ? notes : [], selected: selected, emptyMessage: emptyMessage)
+        let emptyMessage = library.problem ?? (
+            isSearching ? "No notes match." : !library.hasScanned ? "" :
+            sidebar.selection == .trash ? "The trash is empty." : "No notes here yet.")
+        list.show(notes, selected: selected, emptyMessage: emptyMessage, refreshesExcerpts: refreshesExcerpts)
     }
 
-    private func open(_ path: NotePath?) {
+    private func open(_ path: NotePath?, revealsMatch: Bool = false) {
         if editor.open(path) {
             selected = path
+            if revealsMatch, !library.query.isEmpty { editor.reveal(library.query.bodyText) }
         } else {
             // The last note couldn't be saved, so stay on it.
             list.select(selected)
         }
     }
 
+    // MARK: Search
+
+    private func search(_ text: String) {
+        library.search(text, in: sidebar.selection == .trash ? .trash : .library)
+        showList()
+    }
+
+    private func excerpt(of note: NoteSummary) -> NSAttributedString? {
+        let words = library.query.bodyText
+        guard !words.isEmpty, let text = try? library.store.read(note.path).text,
+              let excerpt = SearchMatch.excerpt(of: NoteDocument(text: text).body, around: words) else { return nil }
+        let result = NSMutableAttributedString(string: excerpt, attributes: [
+            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor,
+        ])
+        for word in words {
+            var start = excerpt.startIndex
+            while let match = excerpt.range(of: word, options: SearchMatch.comparison, range: start..<excerpt.endIndex) {
+                result.addAttributes([
+                    .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.labelColor,
+                ], range: NSRange(match, in: excerpt))
+                start = match.upperBound
+            }
+        }
+        return result
+    }
+
+    @objc func searchNotes(_ sender: Any?) {
+        window?.makeFirstResponder(list.searchField)
+    }
+
     // MARK: Actions
 
     @objc func newNote(_ sender: Any?) {
         guard editor.prepareToLeave() else { return }
+        list.clearSearch()
         if sidebar.selection == .trash { sidebar.select(.allNotes) }
         var notebook = NotebookPath.root
         if case .notebook(let current) = sidebar.selection { notebook = current }

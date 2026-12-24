@@ -4,13 +4,17 @@ import Foundation
 /// A throwaway notes folder, removed when the test ends.
 final class TemporaryLibrary {
     let store: NoteStore
+    var indexFile: URL { URL(fileURLWithPath: store.root.path + "-index/index.sqlite") }
 
     init() throws {
         store = NoteStore(root: FileManager.default.temporaryDirectory.appending(path: "bn-\(UUID().uuidString)"))
         try store.prepareFolder()
     }
 
-    deinit { try? FileManager.default.removeItem(at: store.root) }
+    deinit {
+        try? FileManager.default.removeItem(at: store.root)
+        try? FileManager.default.removeItem(at: indexFile.deletingLastPathComponent())
+    }
 
     func write(_ text: String, to relativePath: String) throws {
         let url = store.root.appending(path: relativePath)

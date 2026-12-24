@@ -76,6 +76,10 @@ The MCP server will use the same storage code, so it follows the same rules.
 | `BetterNotes` | The app's entry point |
 | `betternotes-mcp` (later) | Agent access, built on Core, works with the app closed |
 
+The index holds the words in each note. Tags, status, notebook and title are filtered in
+memory, so they never lag behind the files. The index lives in
+`~/Library/Caches/local.betternotes.app`.
+
 The files own all note data. The index and the in-memory list are copies that can
 be thrown away.
 
@@ -93,13 +97,19 @@ another program shows up; the bundled app opens and runs.
 Result, measured on an M4 Pro with 10,000 notes (39 MB): the window opens in about
 0.2 s and the list fills about 0.4 s later. Memory is 45 MB, or 24 MB with a handful of
 notes. A save takes about 1 ms. Refreshing the list afterwards holds up the interface
-for about 16 ms, which milestone 2 should reduce.
+for about 16 ms, which milestone 2 fixed.
 
 ### 2. Instant search
 The SQLite index, search as you type, and `book:`, `tag:`, `status:`, `title:`,
 `body:` filters. The list loads from the index at launch.
 **Done when:** with 10,000 notes, search takes under 50 ms and a normal launch under
 0.5 s; deleting the index and reopening gives the same results.
+
+Result with 10,000 notes: the slowest search took 28 ms. The list loads from the index
+in 17 ms, against 280 ms from the files. After a save, updating the list and index takes
+6 ms in the background and holds up the interface for 0.6 ms. The first launch builds the
+28 MB index in about 1 s without blocking the app. Repeat with
+`swift run -c release BetterNotesBench`.
 
 ### 3. Organise
 Edit tags, status and pinned. Create, rename, move and delete notebooks. Drag notes
