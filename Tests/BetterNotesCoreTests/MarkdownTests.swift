@@ -119,7 +119,7 @@ import Testing
     @Test(arguments: [
         ("- a|", "- a\n- |"), ("- a|b", "- a\n- |b"), ("  * a|\nnext", "  * a\n  * |\nnext"),
         ("9. a|", "9. a\n10. |"), ("2) a|", "2) a\n3) |"), ("- [x] a|", "- [x] a\n- [ ] |"),
-        ("- |", "|"), ("a\n  - [ ] |\nb", "a\n|\nb"), ("> a|", "> a\n> |"), ("> |", "|"),
+        ("- |", "|"), ("a\n  - [ ] |\nb", "a\n|\nb"), ("> a|", "> a\n> |"), ("> - [x] a|", "> - [x] a\n> - [ ] |"), (">> a|", ">> a\n>> |"), ("> |", "|"),
         ("plain|", nil), ("|- a", nil), ("-|", nil),
     ])
     func returnContinuesLists(_ before: String, _ after: String?) {
@@ -138,7 +138,7 @@ import Testing
     }
 
     @Test(arguments: [
-        ("- [ ] a|", "- [x] a|"), ("  1. [X] a|", "  1. [ ] a|"), ("- a|", "- [ ] a|"), ("a|b", "- [ ] a|b"), ("|", "- [ ] |"),
+        ("- [ ] a|", "- [x] a|"), ("  1. [X] a|", "  1. [ ] a|"), ("- a|", "- [ ] a|"), ("a|b", "- [ ] a|b"), ("> - [ ] a|", "> - [x] a|"), ("|", "- [ ] |"),
     ])
     func togglesTasks(_ before: String, _ after: String) {
         let (text, selection) = parse(before)

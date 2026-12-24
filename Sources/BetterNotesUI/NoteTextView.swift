@@ -106,11 +106,9 @@ final class NoteTextView: NSTextView {
         return true
     }
 
-    /// Only web and mail links open. A note could come from anywhere, and other kinds can start programs.
     func webLink(at location: Int) -> URL? {
         guard !isCode(location), let address = MarkdownEditing.linkAddress(in: string16, at: location),
-              let url = URL(string: address), ["http", "https", "mailto"].contains(url.scheme?.lowercased())
-        else { return nil }
+              let url = URL(string: address), url.isSafeToOpen else { return nil }
         return url
     }
 

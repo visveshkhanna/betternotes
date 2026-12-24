@@ -408,4 +408,42 @@ import Testing
         #expect(menu.items.map(\.title) == ["No Notebook", "", "Work", "Apps"])
         #expect(menu.items.map(\.state) == [.off, .off, .off, .on])
     }
+
+    // MARK: Preview
+
+    @Test func previewFollowsTheNoteAndTicksTasks() async throws {
+        try write("# Hello\n\n- [ ] one\n\n```\n- [ ] code\n```\n\n> - [ ] two", to: "a.md")
+        await window.library.refresh()
+        #expect(editor.preview == nil)
+        window.toggleSideBySide(nil)
+        let preview = try #require(editor.preview)
+        #expect(await eventually { preview.textView.string.contains("Hello") })
+
+        // The second task, past the one that is only code.
+        preview.onTask(1)
+        #expect(editor.textView.string.hasSuffix("> - [x] two"))
+        #expect(await eventually { preview.textView.string.contains("☑") })
+
+        type("typed ")
+        #expect(await eventually { preview.textView.string.contains("typed ") })
+
+        window.togglePreview(nil)
+        #expect(editor.mode == .preview)
+        try write("two", to: "a.md")
+        await window.library.refresh()
+        window.togglePreview(nil)
+        #expect(editor.mode == .edit)
+        #expect(editor.preview == nil)
+    }
+
+    @Test func switchingNotesNeverShowsTheOldPreview() async throws {
+        try write("first note", to: "a.md")
+        try write("second note", to: "b.md")
+        await window.library.refresh()
+        window.togglePreview(nil)
+        for path in ["a.md", "b.md", "a.md", "b.md"] { editor.open(NotePath(path)!) }
+        #expect(await eventually { editor.preview?.textView.string == "second note\n" })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(editor.preview?.textView.string == "second note\n")
+    }
 }

@@ -114,6 +114,9 @@ func makeMainMenu(moveMenu: NSMenuDelegate) -> NSMenu {
     ])
     _ = add("Note", makeNoteItems(moveMenu: moveMenu))
     _ = add("View", [
+        item("Preview", #selector(MainWindowController.togglePreview(_:)), "p", [.command, .shift]),
+        item("Editor and Preview Side by Side", #selector(MainWindowController.toggleSideBySide(_:)), "p", [.command, .option]),
+        .separator(),
         item("Show or Hide Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]),
     ])
     let window = add("Window", [
