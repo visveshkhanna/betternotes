@@ -49,6 +49,7 @@ import Testing
         let digest = BodyDigest("- [ ] a\n  * [x] b\n1. [X] c\r\n- [] no\n- [y] no\n```\n- [ ] code\n```\n+ [ ] d")
         #expect(digest.tasksTotal == 4)
         #expect(digest.tasksDone == 2)
+        #expect(digest.preview.hasPrefix("a b"))
     }
 
     @Test func watcherReportsAChange() async throws {

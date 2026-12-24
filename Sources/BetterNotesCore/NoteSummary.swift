@@ -107,8 +107,9 @@ struct BodyDigest: Equatable {
     }
 
     private mutating func appendToPreview(_ line: Substring.UTF8View) {
-        let text = String(Substring(line.prefix(400)))
+        var text = String(Substring(line.prefix(400)))
             .trimmingCharacters(in: CharacterSet(charactersIn: "#>*_`~-+ \t\r"))
+        if ["[ ] ", "[x] ", "[X] "].contains(text.prefix(4)) { text.removeFirst(4) }
         guard !text.isEmpty else { return }
         preview += (preview.isEmpty ? "" : " ") + text.prefix(200)
     }

@@ -90,6 +90,11 @@ folder watching and conflict handling.
 **Done when:** tests cover saving, conflicts, renames and trash; a change made by
 another program shows up; the bundled app opens and runs.
 
+Result, measured on an M4 Pro with 10,000 notes (39 MB): the window opens in about
+0.2 s and the list fills about 0.4 s later. Memory is 45 MB, or 24 MB with a handful of
+notes. A save takes about 1 ms. Refreshing the list afterwards holds up the interface
+for about 16 ms, which milestone 2 should reduce.
+
 ### 2. Instant search
 The SQLite index, search as you type, and `book:`, `tag:`, `status:`, `title:`,
 `body:` filters. The list loads from the index at launch.
