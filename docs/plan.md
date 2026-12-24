@@ -69,6 +69,8 @@ The MCP server will use the same storage code, so it follows the same rules.
 
 ## Code layout
 
+The app is in `apps/macos`, and the website in `apps/docs`.
+
 | Part | Owns |
 | --- | --- |
 | `BetterNotesCore` | Files, front matter, scanning, editing state, later the index and search |
