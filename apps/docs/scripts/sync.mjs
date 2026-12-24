@@ -25,7 +25,8 @@ const changelog = readFileSync(new URL('../../CHANGELOG.md', site), 'utf8')
   .slice(1)
   .filter((section) => section.trim() !== '## [Unreleased]')
   .join('')
-  .replace(/^## \[(\d[^\]]*)\] - (.*)$/gm, (_, version, date) => `## [${version}](${releases}/tag/v${version}) · ${date}`)
+  // Every heading already links to itself, so the link to the release goes below.
+  .replace(/^## \[(\d[^\]]*)\] - (.*)$/gm, (_, version, date) => `## ${version} · ${date}\n\n[Download ${version}](${releases}/tag/v${version})`)
   .replace(/^## \[Unreleased\]$/m, '## Unreleased')
   .trimEnd();
 
