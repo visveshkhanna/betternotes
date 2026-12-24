@@ -470,6 +470,17 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
 
     // MARK: Notebooks
 
+    @objc func addSampleNotes(_ sender: Any?) {
+        report {
+            try library.store.addSampleNotes()
+            Task {
+                await library.refresh()
+                show(.notebook(SampleNotes.notebook))
+                go(to: SampleNotes.welcome)
+            }
+        }
+    }
+
     @objc func newNotebook(_ sender: Any?) { createNotebook(in: .root) }
 
     @objc func newNotebookInside(_ sender: Any?) { createNotebook(in: sidebar.targetNotebook ?? .root) }

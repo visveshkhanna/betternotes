@@ -17,6 +17,7 @@ To use another folder, open Settings (⌘,).
 
 ## Use it
 
+- A new notes folder starts with sample notes. Help › Add Sample Notes adds them to any folder.
 - Press ⌘N for a new note and ⇧⌘F to search. Help (⌘?) lists the other shortcuts.
 - Press ⌘P to go to any note, notebook or tag. Type `>` first to run a command, or `#`
   to go to a heading. ⌘[ and ⌘] go back and forward.

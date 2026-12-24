@@ -186,4 +186,27 @@ import Testing
         #expect(try library.text("a.md") == "---\nauthor: me  # keep\npinned: true\n---\n\nbody\r\n")
         #expect(throws: NoteStoreError.missing) { try library.store.changeHeader(of: note("no.md")) { $0.pinned = true } }
     }
+
+    // MARK: Sample notes
+
+    @Test func sampleNotesNeverReplaceAFile() throws {
+        try library.write("mine", to: "Samples/Reading list.md")
+        try library.write("also mine", to: "Samples/Work/Own.md")
+        try store.addSampleNotes()
+        #expect(try library.text("Samples/Reading list.md") == "mine")
+        #expect(try library.text("Samples/Work/Own.md") == "also mine")
+        let files = try library.files()
+        #expect(files.count == SampleNotes.all.count + 1)
+
+        // A second time changes nothing.
+        let welcome = try library.text("Samples/Welcome to BetterNotes.md")
+        try store.addSampleNotes(now: .distantFuture)
+        #expect(try library.files() == files)
+        #expect(try library.text("Samples/Welcome to BetterNotes.md") == welcome)
+    }
+
+    @Test func sampleNotesUseEveryStatus() {
+        #expect(Set(SampleNotes.all.map(\.header.status)) == Set(NoteStatus.allCases))
+        #expect(SampleNotes.all.first?.path == SampleNotes.welcome)
+    }
 }

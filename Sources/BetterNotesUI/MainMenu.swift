@@ -162,6 +162,7 @@ func makeMainMenu(moveMenu: NSMenuDelegate) -> NSMenu {
     NSApp.windowsMenu = window
     NSApp.helpMenu = add("Help", [
         item("Search and Shortcut Help", #selector(AppDelegate.showHelp(_:)), "?"),
+        item("Add Sample Notes", #selector(MainWindowController.addSampleNotes(_:))),
     ])
     return main
 }
