@@ -83,16 +83,19 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextContentStorageDelega
 }
 
 /// Fonts are looked up for every styled word, so each one is made only once.
-@MainActor
 enum Fonts {
-    private struct Key: Hashable {
+    private struct Key: Hashable, Sendable {
         let size: CGFloat
         let traits: NSFontDescriptor.SymbolicTraits.RawValue
     }
-    private static var fonts: [Key: NSFont] = [:]
+    /// Only touched while holding the lock. Fonts themselves never change.
+    nonisolated(unsafe) private static var fonts: [Key: NSFont] = [:]
+    private static let lock = NSLock()
 
     static func font(size: CGFloat, traits: NSFontDescriptor.SymbolicTraits) -> NSFont {
         let key = Key(size: size, traits: traits.rawValue)
+        lock.lock()
+        defer { lock.unlock() }
         if let known = fonts[key] { return known }
         let weight: NSFont.Weight = traits.contains(.bold) ? .bold : .regular
         // Monospaced letters look larger than the text around them.

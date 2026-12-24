@@ -1,6 +1,10 @@
 import AppKit
 import BetterNotesCore
 
+enum ViewMode: Int {
+    case edit, both, preview
+}
+
 final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFieldDelegate {
     /// The open note's file moved, or the note closed.
     var onPathChange: (NotePath?) -> Void = { _ in }
@@ -21,6 +25,15 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
     private let scroll = NSScrollView()
     private let undo = UndoManager()
     private let styler = MarkdownStyler()
+    private let columns = NSStackView()
+    /// Exists only while a preview is showing, so that it takes no memory otherwise.
+    private(set) var preview: PreviewView?
+    private var previewTimer: Timer?
+    private var scrollObserver: (any NSObjectProtocol)?
+
+    var mode = ViewMode.edit {
+        didSet { if mode != oldValue { modeChanged() } }
+    }
     private var titleLeading: NSLayoutConstraint!
     private var saveTimer: Timer?
     private var saveProblem: String?
@@ -75,7 +88,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
 
         let page = PageView()
         view = page
-        for subview in [banner, titleField, metadata, scroll] {
+        columns.distribution = .fillEqually
+        columns.spacing = 0
+        columns.addArrangedSubview(scroll)
+        for subview in [banner, titleField, metadata, columns] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             page.addSubview(subview)
         }
@@ -93,21 +109,78 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
             metadata.leadingAnchor.constraint(equalTo: titleField.leadingAnchor),
             metadata.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
             metadata.heightAnchor.constraint(equalToConstant: 22),
-            scroll.topAnchor.constraint(equalTo: metadata.bottomAnchor, constant: 8),
-            scroll.leadingAnchor.constraint(equalTo: page.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: page.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: page.bottomAnchor),
+            columns.topAnchor.constraint(equalTo: metadata.bottomAnchor, constant: 8),
+            columns.leadingAnchor.constraint(equalTo: page.leadingAnchor),
+            columns.trailingAnchor.constraint(equalTo: page.trailingAnchor),
+            columns.bottomAnchor.constraint(equalTo: page.bottomAnchor),
         ])
         update()
     }
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        let margin = max(Theme.sideMargin, (view.bounds.width - Theme.textWidth) / 2)
+        let columnWidth = mode == .both ? view.bounds.width / 2 : view.bounds.width
+        let margin = max(Theme.sideMargin, (columnWidth - Theme.textWidth) / 2)
         titleLeading.constant = margin
         let padding = textView.textContainer?.lineFragmentPadding ?? 0
         let inset = NSSize(width: margin - padding, height: 12)
         if textView.textContainerInset != inset { textView.textContainerInset = inset }
+        if let preview, preview.textView.textContainerInset != inset { preview.textView.textContainerInset = inset }
+    }
+
+    // MARK: Preview
+
+    private func modeChanged() {
+        guard isViewLoaded else { return }
+        let hadFocus = view.window?.firstResponder === textView || view.window?.firstResponder === preview?.textView
+        let position = scrollFraction
+        if mode == .edit {
+            previewTimer?.invalidate()
+            preview?.removeFromSuperview()
+            preview = nil
+        } else if preview == nil {
+            let new = PreviewView()
+            new.onTask = { [weak self] in self?.toggleTask(number: $0) }
+            columns.addArrangedSubview(new)
+            preview = new
+        }
+        scroll.isHidden = mode == .preview
+        if mode == .both, scrollObserver == nil {
+            scroll.contentView.postsBoundsChangedNotifications = true
+            scrollObserver = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { if let self { self.preview?.scroll(toFraction: self.scrollFraction) } }
+            }
+        } else if mode != .both, let scrollObserver {
+            NotificationCenter.default.removeObserver(scrollObserver)
+            self.scrollObserver = nil
+        }
+        view.needsLayout = true
+        update()
+        renderPreview { [weak self] in self?.preview?.scroll(toFraction: position) }
+        if hadFocus { view.window?.makeFirstResponder(mode == .preview ? preview?.textView : textView) }
+    }
+
+    /// How far through the note the top of the editor is, by characters.
+    private var scrollFraction: Double {
+        let length = textView.textStorage?.length ?? 0
+        let top = scroll.contentView.bounds.minY
+        guard length > 0, top > textView.textContainerInset.height else { return 0 }
+        return Double(textView.characterIndexForInsertion(at: NSPoint(x: textView.textContainerInset.width, y: top + 1)))
+            / Double(length)
+    }
+
+    private func renderPreview(then finished: @escaping () -> Void = {}) {
+        previewTimer?.invalidate()
+        previewTimer = nil
+        preview?.show(session == nil ? "" : textView.string, then: finished)
+    }
+
+    private func toggleTask(number: Int) {
+        let boxes = MarkdownEditing.taskBoxes(in: textView.string as NSString)
+        if boxes.indices.contains(number) { _ = textView.clickTask(at: boxes[number]) }
+        renderPreview()
     }
 
     // MARK: Opening
@@ -123,6 +196,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
             do {
                 let note = try store.read(path)
                 session = EditingSession(path: path, note: note)
+                preview?.clear()
                 setBody(NoteDocument(text: note.text).body)
                 textView.setSelectedRange(NSRange(location: 0, length: 0))
                 textView.scroll(.zero)
@@ -171,6 +245,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
         textView.typingAttributes = Theme.bodyAttributes
         // Old undo steps no longer match the text.
         undo.removeAllActions()
+        if preview != nil { renderPreview() }
     }
 
     // MARK: Saving
@@ -205,6 +280,11 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
         guard session != nil else { return }
         session?.edited()
         scheduleSave()
+        if preview != nil, previewTimer == nil {
+            previewTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.renderPreview() }
+            }
+        }
     }
 
     private func scheduleSave() {
@@ -308,6 +388,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         guard selector == #selector(NSResponder.insertNewline(_:)) || selector == #selector(NSResponder.insertTab(_:))
         else { return false }
+        if mode == .preview { mode = .edit }
         view.window?.makeFirstResponder(self.textView)
         return true
     }
@@ -343,7 +424,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
         let isOpen = session != nil
         empty.isHidden = isOpen
         titleField.isHidden = !isOpen
-        scroll.isHidden = !isOpen
+        columns.isHidden = !isOpen
         metadata.isHidden = !isOpen
         let isEditable = session?.path.area == .library
         textView.isEditable = isEditable

@@ -17,15 +17,17 @@ public enum MarkdownEditing {
         let range: NSRange
         /// Without the line ending.
         let text: [UInt16]
+        /// Spaces and quote marks before the line's own content.
         let indent: Int
         let item: ListItem?
+        var isQuoted: Bool { text[..<indent].contains(.quote) }
 
         init(_ all: NSString, at location: Int) {
             range = all.lineRange(for: NSRange(location: location, length: 0))
             var characters = Array(all.substring(with: range).utf16)
             while let last = characters.last, last == 0x0A || last == 0x0D { characters.removeLast() }
             text = characters
-            indent = characters.prefix { $0 == 0x20 || $0 == 0x09 }.count
+            indent = characters.prefix { $0 == 0x20 || $0 == 0x09 || $0 == .quote }.count
             item = ListItem(characters[indent...])
         }
 
@@ -44,8 +46,8 @@ public enum MarkdownEditing {
             let marker = line.string(line.indent..<(line.indent + item.markerLength))
             let next = item.number.map { "\($0 + 1)\(marker.last!)" } ?? marker
             prefix = line.string(0..<line.indent) + next + " " + (item.isDone == nil ? "" : "[ ] ")
-        } else if line.indent < line.text.count, line.text[line.indent] == .quote {
-            contentStart = line.indent + line.text[line.indent...].prefix { $0 == .quote || $0 == 0x20 }.count
+        } else if line.isQuoted {
+            contentStart = line.indent
             prefix = line.string(0..<contentStart)
             if !prefix.hasSuffix(" ") { prefix += " " }
         } else {
@@ -66,7 +68,8 @@ public enum MarkdownEditing {
     /// Moves the selected list items in or out a level. Nil if the selection isn't in a list.
     public static func indent(in text: NSString, selection: NSRange, outward: Bool) -> TextEdit? {
         let block = text.lineRange(for: selection)
-        guard Line(text, at: block.location).item != nil else { return nil }
+        let first = Line(text, at: block.location)
+        guard first.item != nil, !first.isQuoted else { return nil }
         var result = ""
         var selectionStart = selection.location, selectionEnd = NSMaxRange(selection)
         var location = block.location
@@ -118,6 +121,28 @@ public enum MarkdownEditing {
         guard let box = line.item?.boxOffset else { return false }
         let start = line.range.location + line.indent + box
         return (start..<(start + 3)).contains(location)
+    }
+
+    /// Where every task's box starts, from the top of the note, leaving out code blocks.
+    public static func taskBoxes(in text: NSString) -> [Int] {
+        var boxes: [Int] = []
+        var state = FenceState.none
+        var characters = [UInt16](repeating: 0, count: text.length)
+        text.getCharacters(&characters, range: NSRange(location: 0, length: text.length))
+        var start = 0
+        while start < characters.count {
+            let end = characters[start...].firstIndex(of: 0x0A).map { $0 + 1 } ?? characters.count
+            let line = characters[start..<end]
+            let wasCode = state.isCode
+            state = state.after(line).state
+            if !wasCode, !state.isCode {
+                // Tasks can be inside quotes.
+                let content = line.drop { $0 == 0x20 || $0 == 0x09 || $0 == .quote }
+                if let box = ListItem(content)?.boxOffset { boxes.append(content.startIndex + box) }
+            }
+            start = end
+        }
+        return boxes
     }
 
     /// Adds formatting around the selection, or removes it if it's already there.

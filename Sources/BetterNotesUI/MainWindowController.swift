@@ -9,6 +9,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
     let editor: EditorViewController
     private(set) var selected: NotePath?
     private var hasLoaded = false
+    private var savesMode = false
 
     init(library: LibraryModel, remembersLayout: Bool) {
         self.library = library
@@ -41,6 +42,11 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         window.setContentSize(NSSize(width: 1160, height: 740))
         window.center()
         super.init(window: window)
+
+        if remembersLayout, let saved = ViewMode(rawValue: UserDefaults.standard.integer(forKey: "viewMode")) {
+            editor.mode = saved
+        }
+        savesMode = remembersLayout
 
         let toolbar = NSToolbar(identifier: "main")
         toolbar.delegate = self
@@ -160,6 +166,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         case .allNotes, .trash: break
         }
         report {
+            if editor.mode == .preview { setMode(.edit) }
             open(try library.store.create(title: "Untitled", in: notebook, header: header))
             editor.focusTitle()
         }
@@ -206,6 +213,22 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
             let new = try library.store.move(isOpen ? selected ?? path : path, to: notebook)
             if isOpen { editor.fileMoved(to: new) }
         }
+    }
+
+    // MARK: Preview
+
+    @objc func togglePreview(_ sender: Any?) { setMode(editor.mode == .preview ? .edit : .preview) }
+    @objc func toggleSideBySide(_ sender: Any?) { setMode(editor.mode == .both ? .edit : .both) }
+    @objc private func modeChosen(_ sender: NSToolbarItemGroup) { setMode(ViewMode(rawValue: sender.selectedIndex) ?? .edit) }
+
+    private func setMode(_ mode: ViewMode) {
+        editor.mode = mode
+        modeItem?.selectedIndex = mode.rawValue
+        if savesMode { UserDefaults.standard.set(mode.rawValue, forKey: "viewMode") }
+    }
+
+    private var modeItem: NSToolbarItemGroup? {
+        window?.toolbar?.items.first { $0.itemIdentifier == Self.modeItem } as? NSToolbarItemGroup
     }
 
     // MARK: Notebooks
@@ -349,6 +372,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         if item.action == #selector(setStatus(_:)) {
             item.state = NoteStatus.allCases[item.tag] == header?.status ? .on : .off
         }
+        if item.action == #selector(togglePreview(_:)) { item.state = editor.mode == .preview ? .on : .off }
+        if item.action == #selector(toggleSideBySide(_:)) { item.state = editor.mode == .both ? .on : .off }
         return isEnabled(item.action)
     }
 
@@ -357,9 +382,10 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
     // MARK: Toolbar
 
     private static let newNoteItem = NSToolbarItem.Identifier("newNote")
+    private static let modeItem = NSToolbarItem.Identifier("viewMode")
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.newNoteItem]
+        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.modeItem, Self.newNoteItem]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -369,6 +395,20 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
     func toolbar(
         _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
+        if id == Self.modeItem {
+            func image(_ symbol: String, _ name: String) -> NSImage {
+                NSImage(systemSymbolName: symbol, accessibilityDescription: name)!
+            }
+            let group = NSToolbarItemGroup(
+                itemIdentifier: id, images: [
+                    image("pencil", "Editor"), image("rectangle.split.2x1", "Side by Side"), image("eye", "Preview"),
+                ], selectionMode: .selectOne, labels: ["Editor", "Side by Side", "Preview"],
+                target: self, action: #selector(modeChosen(_:)))
+            group.label = "View"
+            group.selectedIndex = editor.mode.rawValue
+            for (item, tip) in zip(group.subitems, ["Editor", "Side by Side (⌥⌘P)", "Preview (⇧⌘P)"]) { item.toolTip = tip }
+            return group
+        }
         guard id == Self.newNoteItem else { return nil }
         let item = NSToolbarItem(itemIdentifier: id)
         item.label = "New Note"

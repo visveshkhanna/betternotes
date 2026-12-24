@@ -1,26 +1,28 @@
 import AppKit
 import BetterNotesCore
 
-@MainActor
 enum Theme {
     static let page = color(light: 0xFCFBF7, dark: 0x1D1C1A)
     static let ink = color(light: 0x26241F, dark: 0xE4E1D9)
     static let bannerFill = color(light: 0xFBEBC8, dark: 0x453716)
     static let pin = color(light: 0xB4541E, dark: 0xE58B52)
 
-    static let titleFont: NSFont = {
+    nonisolated(unsafe) static let titleFont: NSFont = {
         let base = NSFont.systemFont(ofSize: 28, weight: .semibold)
         return base.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: 28) } ?? base
     }()
 
     static let faint = color(light: 0xA9A498, dark: 0x6F6B62)
     static let link = color(light: 0x1F6F8B, dark: 0x7CC0D6)
+    static let codeFill = color(light: 0xF2EFE6, dark: 0x282622)
+    static let rule = color(light: 0xDAD5C8, dark: 0x45423B)
     static let code = color(light: 0x8A3B12, dark: 0xE3A27C)
 
     static let bodySize: CGFloat = 15
     static let lineHeight: CGFloat = 1.25
 
-    static let bodyAttributes: [NSAttributedString.Key: Any] = {
+    /// Never changed after it's made, so any thread can read it.
+    nonisolated(unsafe) static let bodyAttributes: [NSAttributedString.Key: Any] = {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineHeightMultiple = lineHeight
         return [.font: NSFont.systemFont(ofSize: bodySize), .foregroundColor: ink, .paragraphStyle: paragraph]
