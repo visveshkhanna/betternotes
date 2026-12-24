@@ -1,6 +1,35 @@
 import Darwin
 import Foundation
 
+/// How many notes are in each place. A notebook's count includes the notebooks inside it.
+public struct NoteCounts: Equatable, Sendable {
+    public fileprivate(set) var library = 0
+    public fileprivate(set) var trash = 0
+    public fileprivate(set) var notebooks: [NotebookPath: Int] = [:]
+    public fileprivate(set) var statuses: [NoteStatus: Int] = [:]
+    public fileprivate(set) var tags: [String: Int] = [:]
+
+    public init() {}
+
+    fileprivate init(library notes: [NoteSummary], trash: Int) {
+        library = notes.count
+        self.trash = trash
+        var direct: [NotebookPath: Int] = [:]
+        for note in notes {
+            direct[note.path.notebook, default: 0] += 1
+            statuses[note.status, default: 0] += 1
+            for tag in Set(note.tags) { tags[tag, default: 0] += 1 }
+        }
+        for (notebook, count) in direct {
+            var place: NotebookPath? = notebook
+            while let current = place, !current.components.isEmpty {
+                notebooks[current, default: 0] += count
+                place = current.parent
+            }
+        }
+    }
+}
+
 /// Everything in the notes folder at one moment.
 public struct LibrarySnapshot: Sendable {
     /// Counts up, so that a late older snapshot can be ignored.
@@ -13,6 +42,7 @@ public struct LibrarySnapshot: Sendable {
     /// Tags and statuses in use outside the trash.
     public fileprivate(set) var tags: [String] = []
     public fileprivate(set) var statuses: Set<NoteStatus> = []
+    public fileprivate(set) var counts = NoteCounts()
 
     public init() {}
 
@@ -28,8 +58,9 @@ public struct LibrarySnapshot: Sendable {
         }
         library = sorted.filter { $0.path.area == .library }
         trash = sorted.filter { $0.path.area == .trash }
-        statuses = Set(library.map(\.status))
-        tags = Set(library.lazy.flatMap(\.tags)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        counts = NoteCounts(library: library, trash: trash.count)
+        statuses = Set(counts.statuses.keys)
+        tags = counts.tags.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 }
 

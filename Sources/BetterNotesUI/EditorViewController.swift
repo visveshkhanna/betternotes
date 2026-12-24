@@ -20,6 +20,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
     let banner = Banner()
     let metadata = MetadataBar()
     let empty = EmptyLabel("Select a note, or press ⌘N to write one.")
+    let several = SelectionView()
+    /// Set while several notes are selected and none is open.
+    var showsSeveral = false { didSet { if showsSeveral != oldValue { update() } } }
 
     private let store: NoteStore
     private let scroll = NSScrollView()
@@ -96,12 +99,16 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
             page.addSubview(subview)
         }
         empty.center(in: page)
+        several.translatesAutoresizingMaskIntoConstraints = false
+        page.addSubview(several)
         titleLeading = titleField.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: Theme.sideMargin)
         let safe = page.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             banner.topAnchor.constraint(equalTo: safe.topAnchor),
             banner.leadingAnchor.constraint(equalTo: page.leadingAnchor),
             banner.trailingAnchor.constraint(equalTo: page.trailingAnchor),
+            several.centerXAnchor.constraint(equalTo: page.centerXAnchor),
+            several.centerYAnchor.constraint(equalTo: page.centerYAnchor),
             titleField.topAnchor.constraint(equalTo: banner.bottomAnchor, constant: 18),
             titleLeading,
             titleField.centerXAnchor.constraint(equalTo: page.centerXAnchor),
@@ -227,6 +234,25 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
         // Wait for the scroll to be laid out, or the flash appears in the wrong place.
         DispatchQueue.main.async { [weak textView] in
             guard let textView, textView.selectedRange() == range else { return }
+            textView.showFindIndicator(for: range)
+        }
+    }
+
+    /// Brings a heading to the top. `number` counts the headings that `MarkdownEditing.headings` finds.
+    func reveal(_ heading: MarkdownEditing.Heading, number: Int, of count: Int) {
+        if mode == .preview {
+            preview?.scroll(toHeading: number, of: count, fallback: Double(heading.location) / Double(max(1, textView.string.utf16.count)))
+            view.window?.makeFirstResponder(preview?.textView)
+            return
+        }
+        let range = (textView.string as NSString).lineRange(for: NSRange(location: heading.location, length: 0))
+        view.window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: heading.location, length: 0))
+        // Scrolling to the end first leaves the heading at the top instead of the bottom.
+        textView.scrollToEndOfDocument(nil)
+        textView.scrollRangeToVisible(range)
+        DispatchQueue.main.async { [weak textView] in
+            guard let textView, NSMaxRange(range) <= textView.string.utf16.count else { return }
             textView.showFindIndicator(for: range)
         }
     }
@@ -430,14 +456,15 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
 
     private func update() {
         let isOpen = session != nil
-        empty.isHidden = isOpen
+        several.isHidden = isOpen || !showsSeveral
+        empty.isHidden = isOpen || showsSeveral
         titleField.isHidden = !isOpen
         columns.isHidden = !isOpen
         metadata.isHidden = !isOpen
         let isEditable = session?.path.area == .library
         textView.isEditable = isEditable
         titleField.isEditable = isEditable
-        if let session { metadata.show(session.header, isEditable: isEditable) }
+        if let session { metadata.show(session.header, in: session.path) }
         if let session, titleField.currentEditor() == nil { titleField.stringValue = title(of: session) }
 
         if let saveProblem {

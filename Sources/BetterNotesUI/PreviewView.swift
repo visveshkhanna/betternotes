@@ -9,6 +9,7 @@ final class PreviewView: NSScrollView, NSTextViewDelegate {
     let textView = NSTextView(usingTextLayoutManager: false)
     private var latest: String?
     private var isRendering = false
+    private var headings: [Int] = []
 
     init() {
         super.init(frame: .zero)
@@ -39,7 +40,7 @@ final class PreviewView: NSScrollView, NSTextViewDelegate {
             while let next = latest {
                 latest = nil
                 let result = await Task.detached { MarkdownRenderer.render(next) }.value
-                if latest == nil { replace(result.text) }
+                if latest == nil { replace(result.text, headings: result.headings) }
             }
             isRendering = false
             finished()
@@ -48,24 +49,34 @@ final class PreviewView: NSScrollView, NSTextViewDelegate {
 
     func clear() {
         latest = nil
-        replace(NSAttributedString())
+        replace(NSAttributedString(), headings: [])
     }
 
-    private func replace(_ text: NSAttributedString) {
+    private func replace(_ text: NSAttributedString, headings: [Int]) {
+        self.headings = headings
         let position = contentView.bounds.origin
         textView.textStorage?.setAttributedString(text)
         textView.scroll(position)
     }
 
+    /// Brings a heading to the top. If the preview counts the headings differently, goes about as far as it should be.
+    func scroll(toHeading number: Int, of count: Int, fallback: Double) {
+        guard headings.count == count, headings.indices.contains(number) else { return scroll(toFraction: fallback) }
+        scroll(toCharacter: headings[number])
+    }
+
     /// Brings the text this far through the note to the top.
     func scroll(toFraction fraction: Double) {
-        guard let layout = textView.layoutManager, let container = textView.textContainer,
-              let length = textView.textStorage?.length, length > 0 else { return }
-        let character = min(length - 1, max(0, Int(fraction * Double(length))))
+        guard fraction > 0, let length = textView.textStorage?.length, length > 0 else { return textView.scroll(.zero) }
+        scroll(toCharacter: min(length - 1, Int(fraction * Double(length))))
+    }
+
+    private func scroll(toCharacter character: Int) {
+        guard let layout = textView.layoutManager, let container = textView.textContainer else { return }
         let glyphs = layout.glyphRange(forCharacterRange: NSRange(location: character, length: 1), actualCharacterRange: nil)
         layout.ensureLayout(forGlyphRange: glyphs)
         let line = layout.boundingRect(forGlyphRange: glyphs, in: container)
-        textView.scroll(NSPoint(x: 0, y: fraction <= 0 ? 0 : line.minY + textView.textContainerOrigin.y))
+        textView.scroll(NSPoint(x: 0, y: character == 0 ? 0 : line.minY + textView.textContainerOrigin.y))
     }
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
