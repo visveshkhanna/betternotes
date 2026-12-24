@@ -13,7 +13,7 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
     private(set) var notes: [NoteSummary] = []
 
     let table = NoteTable()
-    let empty = EmptyLabel()
+    let empty = EmptyView()
     let searchField = NSSearchField()
     private var isUpdating = false
 
@@ -31,20 +31,22 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        table.backgroundColor = .clear
         searchField.placeholderString = "Search all notes"
         searchField.sendsSearchStringImmediately = true
         searchField.target = self
         searchField.action = #selector(searchChanged(_:))
         searchField.delegate = self
-        view = NSView()
+        view = ColorView(Theme.list)
         searchField.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchField)
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
         NSLayoutConstraint.activate([
             searchField.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 2),
-            searchField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            searchField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            searchField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
+            searchField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
             scroll.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 4),
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -74,9 +76,8 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     func show(
-        _ newNotes: [NoteSummary], selected: [NotePath], emptyMessage: String, refreshesExcerpts: Bool = false
+        _ newNotes: [NoteSummary], selected: [NotePath], refreshesExcerpts: Bool = false
     ) {
-        empty.stringValue = emptyMessage
         empty.isHidden = !newNotes.isEmpty
         let old = notes
         notes = newNotes
@@ -119,6 +120,14 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { notes.count }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let id = NSUserInterfaceItemIdentifier("row")
+        let view = table.makeView(withIdentifier: id, owner: nil) as? SelectionRow ?? SelectionRow()
+        view.identifier = id
+        view.inset = NSSize(width: 10, height: 1)
+        return view
+    }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let cell = table.makeView(withIdentifier: NoteCell.id, owner: nil) as? NoteCell ?? NoteCell()

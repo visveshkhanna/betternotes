@@ -3,32 +3,23 @@ import BetterNotesCore
 
 /// The row under the title: notebook, status, pin and tags.
 final class MetadataBar: NSStackView, NSTokenFieldDelegate {
-    var onStatus: (NoteStatus) -> Void = { _ in }
     var onPin: () -> Void = {}
     var onTags: ([String]) -> Void = { _ in }
     var knownTags: () -> [String] = { [] }
 
     let notebook = MenuButton(symbol: "folder", label: "Notebook")
-    let status = NSPopUpButton(frame: .zero, pullsDown: false)
+    let status = MenuButton(symbol: "circle.dashed", label: "Status")
     let pin = NSButton(image: NSImage(systemSymbolName: "pin", accessibilityDescription: "Pin")!, target: nil, action: nil)
     let tags = NSTokenField()
 
     init() {
         super.init(frame: .zero)
-        spacing = 10
-        for value in NoteStatus.allCases {
-            status.addItem(withTitle: value.label)
-            status.lastItem?.image = value.image
-        }
-        status.isBordered = false
-        status.controlSize = .small
-        status.font = .systemFont(ofSize: 12)
-        status.target = self
-        status.action = #selector(statusChosen(_:))
-        status.setAccessibilityLabel("Status")
+        spacing = 0
+        status.toolTip = "Change the status"
 
-        pin.isBordered = false
         pin.setButtonType(.toggle)
+        pin.bezelStyle = .accessoryBarAction
+        pin.showsBorderOnlyWhileMouseInside = true
         pin.target = self
         pin.action = #selector(pinPressed(_:))
 
@@ -36,6 +27,8 @@ final class MetadataBar: NSStackView, NSTokenFieldDelegate {
         tags.drawsBackground = false
         tags.focusRingType = .none
         tags.font = .systemFont(ofSize: 12)
+        tags.textColor = .secondaryLabelColor
+        tags.tokenStyle = .plainSquared
         tags.placeholderString = "Add tags"
         tags.delegate = self
         tags.cell?.wraps = false
@@ -58,12 +51,14 @@ final class MetadataBar: NSStackView, NSTokenFieldDelegate {
         let isEditable = path.area == .library
         notebook.title = path.notebook == .root ? "No Notebook" : path.notebook.components.joined(separator: " › ")
         notebook.isEnabled = isEditable
-        status.selectItem(at: NoteStatus.allCases.firstIndex(of: header.status) ?? 0)
+        status.title = header.status.label
+        status.image = header.status.image
         status.isEnabled = isEditable
         pin.state = header.pinned ? .on : .off
         pin.image = NSImage(
             systemSymbolName: header.pinned ? "pin.fill" : "pin", accessibilityDescription: header.pinned ? "Unpin" : "Pin")
-        pin.contentTintColor = header.pinned ? Theme.pin : .secondaryLabelColor
+        // The tint alone is ignored by this kind of button.
+        pin.symbolConfiguration = .init(paletteColors: [header.pinned ? Theme.pin : .secondaryLabelColor])
         pin.toolTip = header.pinned ? "Unpin" : "Pin to the top of the list"
         pin.isEnabled = isEditable
         tags.isEditable = isEditable
@@ -83,7 +78,6 @@ final class MetadataBar: NSStackView, NSTokenFieldDelegate {
         String(text.trimmingCharacters(in: .whitespacesAndNewlines).drop { $0 == "#" })
     }
 
-    @objc private func statusChosen(_ sender: Any?) { onStatus(NoteStatus.allCases[status.indexOfSelectedItem]) }
     @objc private func pinPressed(_ sender: Any?) { onPin() }
 
     func controlTextDidEndEditing(_ notification: Notification) { onTags(enteredTags) }

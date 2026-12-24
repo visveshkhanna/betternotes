@@ -19,7 +19,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
     let textView = NoteTextView(usingTextLayoutManager: true)
     let banner = Banner()
     let metadata = MetadataBar()
-    let empty = EmptyLabel("Select a note, or press ⌘N to write one.")
+    let empty = EmptyView()
+    /// What to say while no note is open.
+    var emptyMessage = "" { didSet { if emptyMessage != oldValue { update() } } }
+    private var openProblem: String?
     let several = SelectionView()
     /// Set while several notes are selected and none is open.
     var showsSeveral = false { didSet { if showsSeveral != oldValue { update() } } }
@@ -85,11 +88,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
 
-        metadata.onStatus = { [weak self] status in self?.changeHeader { $0.status = status } }
         metadata.onPin = { [weak self] in self?.changeHeader { $0.pinned.toggle() } }
         metadata.onTags = { [weak self] tags in self?.changeHeader { if $0.tags != tags { $0.tags = tags } } }
 
-        let page = PageView()
+        let page = ColorView(Theme.page)
         view = page
         columns.distribution = .fillEqually
         columns.spacing = 0
@@ -113,7 +115,8 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
             titleLeading,
             titleField.centerXAnchor.constraint(equalTo: page.centerXAnchor),
             metadata.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: 6),
-            metadata.leadingAnchor.constraint(equalTo: titleField.leadingAnchor),
+            // The buttons have room around their icons. This lines the icon up with the title.
+            metadata.leadingAnchor.constraint(equalTo: titleField.leadingAnchor, constant: -13),
             metadata.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
             metadata.heightAnchor.constraint(equalToConstant: 22),
             columns.topAnchor.constraint(equalTo: metadata.bottomAnchor, constant: 8),
@@ -206,7 +209,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
         if let path, path == session?.path { return true }
         guard prepareToLeave() else { return false }
         session = nil
-        empty.stringValue = "Select a note, or press ⌘N to write one."
+        openProblem = nil
         if let path {
             do {
                 let note = try store.read(path)
@@ -216,7 +219,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
                 textView.setSelectedRange(NSRange(location: 0, length: 0))
                 textView.scroll(.zero)
             } catch {
-                empty.stringValue = error.localizedDescription
+                openProblem = error.localizedDescription
             }
         }
         if session == nil { setBody("") }
@@ -458,6 +461,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
         let isOpen = session != nil
         several.isHidden = isOpen || !showsSeveral
         empty.isHidden = isOpen || showsSeveral
+        empty.show(openProblem ?? emptyMessage)
         titleField.isHidden = !isOpen
         columns.isHidden = !isOpen
         metadata.isHidden = !isOpen
@@ -497,11 +501,6 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
             banner.hide()
         }
     }
-}
-
-private final class PageView: NSView {
-    override var wantsUpdateLayer: Bool { true }
-    override func updateLayer() { layer?.backgroundColor = Theme.page.cgColor }
 }
 
 /// A strip above the note for things that need an answer.

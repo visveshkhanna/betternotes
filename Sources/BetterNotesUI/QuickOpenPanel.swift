@@ -117,7 +117,7 @@ final class QuickOpenPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource,
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
 
-        let rule = RuleView(), secondRule = RuleView()
+        let rule = ColorView(Theme.rule), secondRule = ColorView(Theme.rule)
         let hint = NSTextField(labelWithString: "↩ open     > commands     # headings in this note     esc close")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
@@ -227,7 +227,7 @@ final class QuickOpenPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource,
 
     func numberOfRows(in tableView: NSTableView) -> Int { results.count }
 
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { QuickRow() }
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { SelectionRow() }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let id = NSUserInterfaceItemIdentifier("result")
@@ -295,14 +295,6 @@ private final class QuickCell: NSTableCellView {
     }
 }
 
-private final class QuickRow: NSTableRowView {
-    override func drawSelection(in dirtyRect: NSRect) {
-        Theme.selection.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
-    }
-    override var isEmphasized: Bool { get { false } set {} }
-}
-
 private final class PanelPage: NSView {
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
@@ -311,9 +303,4 @@ private final class PanelPage: NSView {
         layer?.borderWidth = 1
         layer?.cornerRadius = 12
     }
-}
-
-private final class RuleView: NSView {
-    override var wantsUpdateLayer: Bool { true }
-    override func updateLayer() { layer?.backgroundColor = Theme.rule.cgColor }
 }
