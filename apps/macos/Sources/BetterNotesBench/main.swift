@@ -1,5 +1,5 @@
 // Measures the parts that must stay fast with a large library.
-// Run with: swift run -c release BetterNotesBench [number of notes]
+// Run with: swift run --package-path apps/macos -c release BetterNotesBench [number of notes]
 import BetterNotesCore
 import Foundation
 

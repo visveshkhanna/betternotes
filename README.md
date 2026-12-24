@@ -33,5 +33,5 @@ To use another folder, open Settings (⌘,).
 
 - `scripts/test` runs the tests. Don't use `swift test`: with only the Command Line
   Tools installed, it passes without running anything.
-- `swift run -c release BetterNotesBench` measures scanning and search with 10,000 notes.
+- `swift run --package-path apps/macos -c release BetterNotesBench` measures scanning and search with 10,000 notes.
 - [docs/plan.md](docs/plan.md) has the design, the reasons behind it and the milestones.
