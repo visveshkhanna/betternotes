@@ -512,6 +512,17 @@ import Testing
         #expect(window.selected == NotePath("Trips/Kyoto in April.md"))
     }
 
+    @Test func quickOpenTakesNoMemoryOnceClosed() async throws {
+        weak var panel: QuickOpenPanel?
+        autoreleasepool {
+            window.quickOpen(nil)
+            panel = window.quickOpenPanel
+            #expect(panel != nil)
+            panel?.close()
+        }
+        #expect(await eventually { panel == nil })
+    }
+
     @Test func quickOpenRunsCommandsAndSearches() async throws {
         let oldMenu = NSApp.mainMenu
         defer { NSApp.mainMenu = oldMenu }

@@ -53,14 +53,12 @@ extension MainWindowController {
     private func quickItems() -> QuickItems {
         let snapshot = library.snapshot
         func item(_ note: NoteSummary) -> QuickItem {
-            QuickItem(
-                target: .note(note.path), title: FuzzyText(note.title),
-                detail: note.path.notebook.components.joined(separator: " › "), image: Self.noteImage)
+            QuickItem(target: .note(note.path), title: FuzzyText(note.title), image: Self.noteImage)
         }
         let recent = history.recent.compactMap { snapshot.notes[$0] }.filter { $0.path.area == .library }
-        let isRecent = Set(recent.map(\.path))
+        let isRecent = Set(recent.map(ObjectIdentifier.init))
         var items = QuickItems(openNote: selected)
-        items.notes = (recent + snapshot.library.filter { !isRecent.contains($0.path) }).map(item)
+        items.notes = (recent + snapshot.library.filter { !isRecent.contains(ObjectIdentifier($0)) }).map(item)
 
         func place(_ place: SidebarItem, _ kind: String) -> QuickItem {
             QuickItem(target: .place(place), title: FuzzyText(place.name), detail: kind, image: place.image)

@@ -91,12 +91,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tag:travel   status:active   book:Work   title:plan   body:kyoto
         "exact words"   -tag:done to leave something out
 
-        ⌘N  New note          ⇧⌘N  New notebook
+        ⌘P  Go to any note, notebook or tag. Type > for commands, # for headings
+        ⌘[  Back          ⌘]  Forward          ⇧⌘D  Focus on writing
+        ⌘N  New note          ⇧⌘N  New notebook          ⌘D  Duplicate
         ⇧⌘F  Search all notes          ⌘F  Find in this note
         ⇧⌘P  Preview          ⌥⌘P  Side by side
         ⌘↩  Tick a task          ⌘K  Link          ⌘-click  Open a link
         ⇧⌘T  Edit tags          ⌃⌘P  Pin          ⌃⌘0–4  Status
         ⇧⌘⌫  Move the note to the trash
+        ⌘-click or ⇧-click in the list to change several notes at once
         """
         alert.runModal()
     }
