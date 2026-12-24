@@ -48,13 +48,15 @@ struct QuickItems {
     }
 
     private static func best(_ groups: [([QuickItem], bonus: Int)], _ query: FuzzyText.Query) -> [QuickItem] {
-        var found: [(item: QuickItem, score: Int, order: Int)] = []
-        for (items, bonus) in groups {
-            for item in items {
-                if let score = item.title.score(query) { found.append((item, score + bonus, found.count)) }
+        // Only positions are sorted, since the first letter can match thousands of notes.
+        var found: [(score: Int, group: Int, index: Int)] = []
+        for (group, (items, bonus)) in groups.enumerated() {
+            for index in items.indices {
+                if let score = items[index].title.score(query) { found.append((score + bonus, group, index)) }
             }
         }
-        return found.sorted { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }.prefix(limit).map(\.item)
+        found.sort { ($1.score, $0.group, $0.index) < ($0.score, $1.group, $1.index) }
+        return found.prefix(limit).map { groups[$0.group].0[$0.index] }
     }
 }
 
@@ -270,7 +272,11 @@ private final class QuickCell: NSTableCellView {
 
     func show(_ item: QuickItem, _ query: FuzzyText.Query) {
         icon.image = item.image
-        detail.stringValue = item.detail
+        if case .note(let path) = item.target {
+            detail.stringValue = path.notebook.components.joined(separator: " › ")
+        } else {
+            detail.stringValue = item.detail
+        }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let text = NSMutableAttributedString(string: item.title.text, attributes: [
