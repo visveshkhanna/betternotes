@@ -20,6 +20,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
     private let store: NoteStore
     private let scroll = NSScrollView()
     private let undo = UndoManager()
+    private let styler = MarkdownStyler()
     private var titleLeading: NSLayoutConstraint!
     private var saveTimer: Timer?
     private var saveProblem: String?
@@ -61,6 +62,8 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
         textView.textContainer?.widthTracksTextView = true
         textView.delegate = self
         textView.setAccessibilityLabel("Note")
+
+        styler.attach(to: textView)
 
         scroll.documentView = textView
         scroll.hasVerticalScroller = true
@@ -378,11 +381,6 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
             banner.hide()
         }
     }
-}
-
-final class NoteTextView: NSTextView {
-    /// Pasting keeps only the words, so notes stay plain Markdown.
-    override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
 }
 
 private final class PageView: NSView {
