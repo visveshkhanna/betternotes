@@ -17,10 +17,5 @@ export function baseOptions(): BaseLayoutProps {
       title: <Logo />,
     },
     githubUrl,
-    links: [
-      { text: 'Docs', url: '/docs', active: 'nested-url' },
-      { text: 'Shortcuts', url: '/docs/reference/shortcuts' },
-      { text: 'Changelog', url: '/docs/changelog' },
-    ],
   };
 }

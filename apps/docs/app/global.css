@@ -66,6 +66,18 @@ h1 {
   font-weight: 500;
 }
 
+/* The docs sidebar: group names stand apart from the pages under them. */
+:is(#nd-sidebar, #nd-sidebar-mobile) a[data-active] {
+  padding-block: 6px;
+}
+:is(#nd-sidebar, #nd-sidebar-mobile) a[data-active='true'] {
+  font-weight: 500;
+}
+:is(#nd-sidebar, #nd-sidebar-mobile) p {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
 /* The app window. The screenshots keep the window's own rounded corners, and
    the outline comes first, or the shadow would be outlined too. */
 .window {
