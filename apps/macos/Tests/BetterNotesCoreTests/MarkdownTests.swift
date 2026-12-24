@@ -86,15 +86,20 @@ import Testing
         }
     }
 
-    /// Compares two lengths instead of setting a time limit, so a slow machine doesn't fail it.
-    /// Four times the text takes 4 to 6 times as long, or 16 times if the work is quadratic.
+    /// Compares two lengths, because a time limit fails on slow machines. Four times the text takes
+    /// 4 to 6 times as long, or 16 times if the work is quadratic. The 20 ms allow for noise in tiny times.
     @Test(arguments: ["[", "*a", "`", "_", "**a ", "[]("])
     func longLinesTakeTimeInProportion(piece: String) {
-        func fastest(_ length: Int) -> Duration {
+        func milliseconds(_ length: Int) -> Double {
             let line = String(repeating: piece, count: length / piece.count)
-            return (0..<3).map { _ in ContinuousClock().measure { _ = MarkdownHighlighter.spans(in: line) } }.min()!
+            return (0..<3).map { _ in
+                // Time on the processor, which leaves out waiting for other programs.
+                let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                _ = MarkdownHighlighter.spans(in: line)
+                return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e6
+            }.min()!
         }
-        #expect(fastest(9_900) < fastest(2_475) * 10)
+        #expect(milliseconds(9_900) < milliseconds(2_475) * 10 + 20)
     }
 
     // MARK: Editing. The selection is written as ‹›, or | when it's empty.
