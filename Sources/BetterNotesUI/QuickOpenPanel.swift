@@ -73,12 +73,15 @@ final class QuickOpenPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource,
     private var query = FuzzyText.Query("")
     private var isClosing = false
     private static let rowHeight: CGFloat = 34
-    private static let size = NSSize(width: 580, height: 416)
+    private static let width: CGFloat = 580
+    /// Everything but the rows.
+    private static let frameHeight: CGFloat = 102
+    private let nothing = NSTextField(labelWithString: "")
 
     init(_ items: QuickItems, typed: String) {
         self.items = items
         super.init(
-            contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.borderless, .nonactivatingPanel],
+            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.frameHeight + Self.rowHeight), styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
@@ -117,13 +120,14 @@ final class QuickOpenPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource,
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
 
-        let rule = RuleView(), secondRule = RuleView()
+        let rule = ColorView(Theme.rule), secondRule = ColorView(Theme.rule)
         let hint = NSTextField(labelWithString: "↩ open     > commands     # headings in this note     esc close")
         hint.font = .systemFont(ofSize: 11)
-        hint.textColor = .secondaryLabelColor
+        hint.textColor = Theme.support
 
         let page = PanelPage()
-        for view in [glass, field, rule, scroll, secondRule, hint] {
+        nothing.textColor = Theme.support
+        for view in [glass, field, rule, scroll, secondRule, hint, nothing] {
             view.translatesAutoresizingMaskIntoConstraints = false
             page.addSubview(view)
         }
@@ -139,6 +143,8 @@ final class QuickOpenPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource,
             scroll.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 8),
             scroll.trailingAnchor.constraint(equalTo: page.trailingAnchor, constant: -8),
             scroll.bottomAnchor.constraint(equalTo: secondRule.topAnchor, constant: -6),
+            nothing.leadingAnchor.constraint(equalTo: field.leadingAnchor),
+            nothing.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             hint.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
             hint.bottomAnchor.constraint(equalTo: page.bottomAnchor, constant: -10),
             secondRule.bottomAnchor.constraint(equalTo: hint.topAnchor, constant: -9),
@@ -147,7 +153,6 @@ final class QuickOpenPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource,
              $0.heightAnchor.constraint(equalToConstant: 1)]
         })
         contentView = page
-        setContentSize(Self.size)
         refresh()
     }
 
@@ -186,6 +191,14 @@ final class QuickOpenPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource,
 
     private func refresh() {
         (results, query) = items.matching(field.stringValue)
+        nothing.isHidden = !results.isEmpty
+        let typed = field.stringValue.drop { $0.isWhitespace }
+        nothing.stringValue = typed.hasPrefix(">") ? "No command matches"
+            : !typed.hasPrefix("#") ? "Type to find a note, notebook, status or tag"
+            : items.headings.isEmpty ? "This note has no headings" : "No heading matches"
+        // As tall as the results, with the top edge staying put.
+        let height = Self.frameHeight + Self.rowHeight * CGFloat(min(max(results.count, 1), 9))
+        setFrame(NSRect(x: frame.minX, y: frame.maxY - height, width: Self.width, height: height), display: true)
         table.reloadData()
         highlight(0)
     }
@@ -227,7 +240,11 @@ final class QuickOpenPanel: NSPanel, NSTextFieldDelegate, NSTableViewDataSource,
 
     func numberOfRows(in tableView: NSTableView) -> Int { results.count }
 
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { QuickRow() }
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let row = SelectionRow()
+        row.alwaysMarked = true
+        return row
+    }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let id = NSUserInterfaceItemIdentifier("result")
@@ -246,11 +263,11 @@ private final class QuickCell: NSTableCellView {
     init() {
         super.init(frame: .zero)
         icon.symbolConfiguration = .init(pointSize: 13, weight: .regular)
-        icon.contentTintColor = .secondaryLabelColor
+        icon.contentTintColor = Theme.support
         title.lineBreakMode = .byTruncatingTail
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detail.font = .systemFont(ofSize: 12)
-        detail.textColor = .secondaryLabelColor
+        detail.textColor = Theme.support
         detail.lineBreakMode = .byTruncatingHead
         detail.setContentCompressionResistancePriority(.defaultLow + 1, for: .horizontal)
         detail.setContentHuggingPriority(.defaultHigh, for: .horizontal)
@@ -287,20 +304,12 @@ private final class QuickCell: NSTableCellView {
             for index in item.title.matches(query) where index < characters.count {
                 let start = characters[index]
                 text.addAttributes([
-                    .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: Theme.pin,
+                    .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: Theme.code,
                 ], range: NSRange(start...start, in: item.title.text))
             }
         }
         title.attributedStringValue = text
     }
-}
-
-private final class QuickRow: NSTableRowView {
-    override func drawSelection(in dirtyRect: NSRect) {
-        Theme.selection.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
-    }
-    override var isEmphasized: Bool { get { false } set {} }
 }
 
 private final class PanelPage: NSView {
@@ -311,9 +320,4 @@ private final class PanelPage: NSView {
         layer?.borderWidth = 1
         layer?.cornerRadius = 12
     }
-}
-
-private final class RuleView: NSView {
-    override var wantsUpdateLayer: Bool { true }
-    override func updateLayer() { layer?.backgroundColor = Theme.rule.cgColor }
 }

@@ -155,6 +155,18 @@ Result with 10,000 notes: Quick Open appears in about 50 ms and a typed letter t
 26 ms, including drawing. Sorting by title takes about 65 ms the first time. After that
 only changed notes are placed again, so typing isn't held up.
 
+### Polish (reviewed by a second model)
+- All four statuses are always in the sidebar, so they can be found before any note has one.
+- Notes can be dropped onto a status or tag, as well as a notebook. An empty status
+  explains this and offers a new note with that status.
+- The panes share one warm colour family. Small text has a contrast of at least 4.5 to 1.
+- Everything fits in the smallest window: tags and buttons take a second row, and a long
+  notebook path keeps its last part.
+- Only visible notes stay selected. Before, a search could hide a selected note, and a
+  command such as Move to Trash still changed it.
+- A note stays listed after a change that takes it out of the list, such as completing it
+  while looking at Active. It leaves when another note is opened.
+
 Left for later: links between notes, which need to survive renames, and note templates.
 
 ### After version 1

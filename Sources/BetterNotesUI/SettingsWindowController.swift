@@ -29,7 +29,7 @@ final class SettingsWindowController: NSWindowController {
         let choose = NSButton(title: "Change…", target: self, action: #selector(chooseFolder(_:)))
         let note = NSTextField(wrappingLabelWithString: "Changing the folder doesn't move any notes. To keep them, move the folder in Finder first.")
         note.font = .systemFont(ofSize: 11)
-        note.textColor = .secondaryLabelColor
+        note.textColor = Theme.support
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "Notes folder:"), NSStackView(views: [folder, choose])],
             [NSGridCell.emptyContentView, note],
