@@ -1,0 +1,34 @@
+name: Bug report
+description: Report a problem with BetterNotes
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the report. Please search [existing issues](https://github.com/visveshkhanna/betternotes/issues) first, and leave private notes out of screenshots.
+  - type: input
+    id: version
+    attributes:
+      label: BetterNotes version
+      description: From BetterNotes › About BetterNotes.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 26.2, Apple silicon
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
