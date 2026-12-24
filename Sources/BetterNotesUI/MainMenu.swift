@@ -66,6 +66,8 @@ func makeMainMenu(moveMenu: NSMenuDelegate) -> NSMenu {
     _ = add("BetterNotes", [
         item("About BetterNotes", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
         .separator(),
+        item("Settings…", #selector(AppDelegate.showSettings(_:)), ","),
+        .separator(),
         item("Hide BetterNotes", #selector(NSApplication.hide(_:)), "h"),
         item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
         item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
@@ -98,6 +100,10 @@ func makeMainMenu(moveMenu: NSMenuDelegate) -> NSMenu {
         .separator(),
         item("Check Spelling While Typing", #selector(NSTextView.toggleContinuousSpellChecking(_:))),
     ])
+    // ⌘+ needs Shift on most keyboards, so ⌘= works too without taking up space in the menu.
+    let biggerWithoutShift = item("Bigger Text", #selector(AppDelegate.biggerText(_:)), "=")
+    biggerWithoutShift.isHidden = true
+    biggerWithoutShift.allowsKeyEquivalentWhenHidden = true
     func heading(_ title: String, _ level: Int) -> NSMenuItem {
         item(title, #selector(NoteTextView.setHeading(_:)), "\(level)", [.command, .option], tag: level)
     }
@@ -117,6 +123,11 @@ func makeMainMenu(moveMenu: NSMenuDelegate) -> NSMenu {
         item("Preview", #selector(MainWindowController.togglePreview(_:)), "p", [.command, .shift]),
         item("Editor and Preview Side by Side", #selector(MainWindowController.toggleSideBySide(_:)), "p", [.command, .option]),
         .separator(),
+        item("Bigger Text", #selector(AppDelegate.biggerText(_:)), "+"),
+        biggerWithoutShift,
+        item("Smaller Text", #selector(AppDelegate.smallerText(_:)), "-"),
+        item("Standard Text Size", #selector(AppDelegate.standardText(_:)), "0"),
+        .separator(),
         item("Show or Hide Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]),
     ])
     let window = add("Window", [
@@ -124,5 +135,8 @@ func makeMainMenu(moveMenu: NSMenuDelegate) -> NSMenu {
         item("Zoom", #selector(NSWindow.performZoom(_:))),
     ])
     NSApp.windowsMenu = window
+    NSApp.helpMenu = add("Help", [
+        item("Search and Shortcut Help", #selector(AppDelegate.showHelp(_:)), "?"),
+    ])
     return main
 }

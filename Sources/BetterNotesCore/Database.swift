@@ -2,7 +2,10 @@ import Foundation
 import SQLite3
 
 public struct DatabaseError: LocalizedError {
+    let code: Int32
     let message: String
+    /// The file itself is bad, as opposed to being busy or out of reach.
+    var isDamage: Bool { code == SQLITE_CORRUPT || code == SQLITE_NOTADB }
     public var errorDescription: String? { message }
 }
 
@@ -24,10 +27,13 @@ final class Database {
     private var handle: OpaquePointer?
     private var statements: [String: OpaquePointer] = [:]
 
-    init(file: URL) throws {
-        try FileManager.default.createDirectory(
-            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX
+    init(file: URL, createIfMissing: Bool) throws {
+        var flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX
+        if createIfMissing {
+            flags |= SQLITE_OPEN_CREATE
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
         guard sqlite3_open_v2(file.path, &handle, flags, nil) == SQLITE_OK else {
             defer { sqlite3_close(handle) }
             throw error()
@@ -88,6 +94,8 @@ final class Database {
     }
 
     private func error() -> DatabaseError {
-        DatabaseError(message: handle.map { String(cString: sqlite3_errmsg($0)) } ?? "Out of memory")
+        DatabaseError(
+            code: handle.map { sqlite3_errcode($0) } ?? SQLITE_NOMEM,
+            message: handle.map { String(cString: sqlite3_errmsg($0)) } ?? "Out of memory")
     }
 }

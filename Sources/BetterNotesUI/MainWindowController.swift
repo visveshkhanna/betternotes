@@ -7,9 +7,15 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
     let sidebar = SidebarViewController()
     let list = NoteListViewController()
     let editor: EditorViewController
-    private(set) var selected: NotePath?
+    private(set) var selected: NotePath? {
+        didSet {
+            if remembersLayout, let selected, selected.area == .library, selected != oldValue {
+                UserDefaults.standard.set(selected.relativePath, forKey: "lastNote")
+            }
+        }
+    }
     private var hasLoaded = false
-    private var savesMode = false
+    private var remembersLayout = false
 
     init(library: LibraryModel, remembersLayout: Bool) {
         self.library = library
@@ -46,7 +52,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         if remembersLayout, let saved = ViewMode(rawValue: UserDefaults.standard.integer(forKey: "viewMode")) {
             editor.mode = saved
         }
-        savesMode = remembersLayout
+        self.remembersLayout = remembersLayout
 
         let toolbar = NSToolbar(identifier: "main")
         toolbar.delegate = self
@@ -102,11 +108,18 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         // Keep the last list on screen until the first results arrive.
         if isSearching, library.results == nil { return }
         let notes = library.results ?? library.notes(in: sidebar.selection)
-        if selectFirst, !notes.contains(where: { $0.path == selected }) { open(notes.first?.path) }
+        if selectFirst, !notes.contains(where: { $0.path == selected }) { open(firstNote(in: notes)) }
         let emptyMessage = library.problem ?? (
             isSearching ? "No notes match." : !library.hasScanned ? "" :
             sidebar.selection == .trash ? "The trash is empty." : "No notes here yet.")
         list.show(notes, selected: selected, emptyMessage: emptyMessage, refreshesExcerpts: refreshesExcerpts)
+    }
+
+    /// At launch, the note that was open last time. Otherwise the first in the list.
+    private func firstNote(in notes: [NoteSummary]) -> NotePath? {
+        if !hasLoaded, remembersLayout, let last = UserDefaults.standard.string(forKey: "lastNote").flatMap({ NotePath($0) }),
+           notes.contains(where: { $0.path == last }) { return last }
+        return notes.first?.path
     }
 
     private func open(_ path: NotePath?, revealsMatch: Bool = false) {
@@ -215,6 +228,14 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
         }
     }
 
+    /// Reached when neither the editor nor the preview has focus, for example from the note list.
+    @objc func performFindPanelAction(_ sender: Any?) {
+        guard selected != nil else { return NSSound.beep() }
+        let view: NSTextView = editor.mode == .preview ? editor.preview?.textView ?? editor.textView : editor.textView
+        window?.makeFirstResponder(view)
+        view.performFindPanelAction(sender)
+    }
+
     // MARK: Preview
 
     @objc func togglePreview(_ sender: Any?) { setMode(editor.mode == .preview ? .edit : .preview) }
@@ -224,7 +245,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuD
     private func setMode(_ mode: ViewMode) {
         editor.mode = mode
         modeItem?.selectedIndex = mode.rawValue
-        if savesMode { UserDefaults.standard.set(mode.rawValue, forKey: "viewMode") }
+        if remembersLayout { UserDefaults.standard.set(mode.rawValue, forKey: "viewMode") }
     }
 
     private var modeItem: NSToolbarItemGroup? {

@@ -104,6 +104,34 @@ import Testing
         }
     }
 
+    @Test func searchingFindsTheNewIndexAfterARebuild() async throws {
+        #expect(try await find("cafe") == ["Trip"])
+        NoteIndex.delete(library.indexFile)
+        try library.write("cafe again", to: "Late.md")
+        let scanner = NoteScanner(store: library.store, indexFile: library.indexFile)
+        let snapshot = try await scanner.scan()
+        while await scanner.updateIndex() {}
+        #expect(await searcher.search(SearchQuery("cafe"), in: snapshot, area: .library).count == 2)
+    }
+
+    /// Searching while the first index is being built must not disturb it.
+    @Test func searchingDuringTheFirstIndexingLosesNothing() async throws {
+        for number in 0..<300 { try library.write("common word \(number)", to: "Many/n\(number).md") }
+        let snapshot = try await scanner.scan()
+        let searches = Task { [searcher] in
+            while !Task.isCancelled { _ = await searcher.search(SearchQuery("common"), in: snapshot, area: .library) }
+        }
+        while await scanner.updateIndex(batchSize: 10) {}
+        searches.cancel()
+        #expect(await searcher.search(SearchQuery("common"), in: snapshot, area: .library).count == 300)
+    }
+
+    @Test func searchingNeverCreatesAnIndex() async throws {
+        let snapshot = try await scanner.scan()
+        #expect(await searcher.search(SearchQuery("kyoto"), in: snapshot, area: .library).map(\.title) == ["Kyoto launch"])
+        #expect(!FileManager.default.fileExists(atPath: library.indexFile.path))
+    }
+
     // MARK: Changes to single files
 
     func change(_ relativePaths: String...) async throws -> LibrarySnapshot? {

@@ -1,5 +1,6 @@
 import AppKit
 import BetterNotesCore
+import Synchronization
 
 enum Theme {
     static let page = color(light: 0xFCFBF7, dark: 0x1D1C1A)
@@ -18,14 +19,34 @@ enum Theme {
     static let rule = color(light: 0xDAD5C8, dark: 0x45423B)
     static let code = color(light: 0x8A3B12, dark: 0xE3A27C)
 
-    static let bodySize: CGFloat = 15
     static let lineHeight: CGFloat = 1.25
 
+    // MARK: Text size
+
+    static let standardTextSize = 15
+    static let textSizes = 11...26
+    private static let size = Atomic<Int>(standardTextSize)
+
+    /// Atomic, because the preview is rendered on another thread.
+    static var textSize: Int {
+        get { size.load(ordering: .relaxed) }
+        set { size.store(min(max(newValue, textSizes.lowerBound), textSizes.upperBound), ordering: .relaxed) }
+    }
+
+    static var bodySize: CGFloat { CGFloat(textSize) }
+
+    /// A size designed for 15-point text, scaled to the current text size.
+    static func scaled(_ size: CGFloat) -> CGFloat { (size * bodySize / CGFloat(standardTextSize)).rounded() }
+
+    static var bodyAttributes: [NSAttributedString.Key: Any] {
+        [.font: Fonts.font(size: bodySize, traits: []), .foregroundColor: ink, .paragraphStyle: bodyParagraph]
+    }
+
     /// Never changed after it's made, so any thread can read it.
-    nonisolated(unsafe) static let bodyAttributes: [NSAttributedString.Key: Any] = {
+    nonisolated(unsafe) private static let bodyParagraph: NSParagraphStyle = {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineHeightMultiple = lineHeight
-        return [.font: NSFont.systemFont(ofSize: bodySize), .foregroundColor: ink, .paragraphStyle: paragraph]
+        return paragraph.copy() as! NSParagraphStyle
     }()
 
     /// The widest a line of text gets. Longer lines are hard to read.

@@ -14,14 +14,29 @@ final class NoteIndex {
         return .cachesDirectory.appending(path: "local.betternotes.app/\(name).sqlite")
     }
 
+    /// Opens the index for writing, making or rebuilding it if needed.
     init(file: URL) throws {
         do {
             database = try Self.open(file)
-        } catch {
-            // Damaged, or not a database at all.
+        } catch let error as DatabaseError where error.isDamage {
             Self.delete(file)
             database = try Self.open(file)
         }
+    }
+
+    /// Opens an index that is already there. Searching must never create or replace one,
+    /// because the scanner may be doing that at the same moment.
+    init(readingFrom file: URL) throws {
+        database = try Database(file: file, createIfMissing: false)
+        guard try Self.version(of: database) == Self.version else {
+            throw DatabaseError(code: 0, message: "The index isn't ready yet")
+        }
+    }
+
+    private static func version(of database: Database) throws -> Int64 {
+        var found: Int64 = 0
+        try database.run("PRAGMA user_version") { found = $0.int(0) }
+        return found
     }
 
     static func delete(_ file: URL) {
@@ -31,11 +46,9 @@ final class NoteIndex {
     }
 
     private static func open(_ file: URL) throws -> Database {
-        let database = try Database(file: file)
-        var found: Int64 = 0
-        try database.run("PRAGMA user_version") { found = $0.int(0) }
-        guard found != version else { return database }
+        let database = try Database(file: file, createIfMissing: true)
         try database.transaction {
+            guard try Self.version(of: database) != version else { return }
             try database.run("DROP TABLE IF EXISTS notes")
             try database.run("DROP TABLE IF EXISTS bodies")
             try database.run("""

@@ -82,7 +82,7 @@ struct MarkdownRenderer {
         for component in components {
             switch component.kind {
             case .header(let heading):
-                size = [26, 21, 18, 16][min(heading, 4) - 1]
+                size = Theme.scaled([26, 21, 18, 16][min(heading, 4) - 1])
                 traits.insert(.bold)
                 paragraph.paragraphSpacingBefore = output.length == 0 ? 0 : 12
                 paragraph.lineHeightMultiple = 1.1

@@ -80,6 +80,7 @@ public enum SearchMatch {
 public actor NoteSearcher {
     private let file: URL
     private var index: NoteIndex?
+    private var openedFile: UInt64?
 
     public init(store: NoteStore, indexFile: URL? = nil) {
         file = indexFile ?? NoteIndex.location(for: store.root)
@@ -136,7 +137,12 @@ public actor NoteSearcher {
     private func bodyMatches(_ term: SearchQuery.Term, area: NotePath.Area) -> Set<String> {
         guard term.text.contains(where: { $0.isLetter || $0.isNumber }) else { return [] }
         do {
-            if index == nil { index = try NoteIndex(file: file) }
+            // A rebuilt index is a new file, and the old one would keep giving old answers.
+            let current = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.systemFileNumber] as? UInt64
+            if index == nil || current != openedFile {
+                index = try NoteIndex(readingFrom: file)
+                openedFile = current
+            }
             return try index!.paths(withBody: term.text, allowsUnfinishedWord: !term.isQuoted, area: area)
         } catch {
             // Titles and tags still match. The connection is reopened for the next search.
