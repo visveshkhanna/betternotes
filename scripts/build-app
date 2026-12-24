@@ -1,14 +1,27 @@
 #!/bin/zsh
-# Builds build/BetterNotes.app.
+# Builds build/BetterNotes.app for this Mac, or for every Mac with --universal.
 set -euo pipefail
 cd "${0:A:h}/.."
 
-swift build --package-path apps/macos -c release --product BetterNotes
+architectures=($(uname -m))
+[[ ${1:-} == --universal ]] && architectures=(arm64 x86_64)
+
+binaries=()
+for architecture in $architectures; do
+  build=(swift build --package-path apps/macos -c release --product BetterNotes --triple $architecture-apple-macosx15.0)
+  $build
+  binaries+=("$($build --show-bin-path)/BetterNotes")
+done
+
 app=build/BetterNotes.app
 rm -rf $app
 mkdir -p $app/Contents/{MacOS,Resources}
-cp apps/macos/.build/release/BetterNotes $app/Contents/MacOS/
+lipo -create $binaries -output $app/Contents/MacOS/BetterNotes
 cp apps/macos/Resources/AppIcon.icns $app/Contents/Resources/
 cp apps/macos/Resources/Info.plist $app/Contents/
+version=$(scripts/version)
+# The system accepts only numbers here, so 1.2.3-beta.1 becomes 1.2.3.
+plutil -replace CFBundleShortVersionString -string $version $app/Contents/Info.plist
+plutil -replace CFBundleVersion -string ${version%%-*} $app/Contents/Info.plist
 codesign --force --sign - $app
-echo "Built $PWD/$app"
+echo "Built $PWD/$app ($version, $architectures)"

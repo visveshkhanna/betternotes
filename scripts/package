@@ -1,0 +1,14 @@
+#!/bin/zsh
+# Builds the app for every Mac and puts it in build/BetterNotes-<version>.dmg.
+set -euo pipefail
+cd "${0:A:h}/.."
+
+scripts/build-app --universal
+image=build/BetterNotes-$(scripts/version).dmg
+folder=$(mktemp -d)
+trap 'rm -rf $folder' EXIT
+cp -R build/BetterNotes.app $folder/
+ln -s /Applications $folder/Applications
+rm -f $image
+hdiutil create -quiet -volname BetterNotes -srcfolder $folder -format ULFO $image
+echo "Built $PWD/$image"

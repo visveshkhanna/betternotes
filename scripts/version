@@ -1,0 +1,30 @@
+#!/bin/zsh
+# The version lives in VERSION and nowhere else.
+#
+#   scripts/version                 print it
+#   scripts/version set 1.2.3       change it
+#   scripts/version check [v1.2.3]  it is valid, matches the tag, and is in CHANGELOG.md
+#   scripts/version notes           print its CHANGELOG.md section
+set -euo pipefail
+cd "${0:A:h}/.."
+
+fail() { echo "error: $1" >&2; exit 1 }
+valid() { [[ $1 =~ '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' ]] || fail "'$1' is not a version like 1.2.3" }
+notes() { awk -v heading="## [$version]" 'index($0, "## ") == 1 { on = index($0, heading) == 1; next } on' CHANGELOG.md }
+
+version=$(<VERSION)
+case ${1:-} in
+  '') echo $version ;;
+  set)
+    valid "${2:-}"
+    echo $2 > VERSION ;;
+  check)
+    valid $version
+    [[ -z ${2:-} || $2 == v$version ]] || fail "tag $2 doesn't match version $version"
+    [[ -n $(notes) ]] || fail "CHANGELOG.md has no '## [$version]' section"
+    echo "version $version OK" ;;
+  notes)
+    [[ -n $(notes) ]] || fail "CHANGELOG.md has no '## [$version]' section"
+    notes ;;
+  *) fail "usage: scripts/version [set <version> | check [tag] | notes]" ;;
+esac
