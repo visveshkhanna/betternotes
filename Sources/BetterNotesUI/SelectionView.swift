@@ -21,8 +21,9 @@ final class SelectionView: NSStackView, NSTextFieldDelegate {
         heading.font = Theme.titleFont
         heading.textColor = Theme.ink
         for (button, title) in [(move, "Move to"), (status, "Status")] {
-            button.isBordered = true
-            button.title = title
+            button.bezelStyle = .push
+            button.showsBorderOnlyWhileMouseInside = false
+            button.text = title
         }
         status.choices.items = makeStatusItems()
         for (button, symbol) in [(pin, "pin"), (trash, "trash"), (restore, "arrow.uturn.backward")] {
@@ -36,9 +37,22 @@ final class SelectionView: NSStackView, NSTextFieldDelegate {
         tags.action = #selector(tagsEntered(_:))
         tags.cell?.sendsActionOnEndEditing = false
         tags.widthAnchor.constraint(equalToConstant: 260).isActive = true
-        let buttons = NSStackView(views: [move, status, pin, trash, restore])
+        for row in rows { row.spacing = 8 }
+        let buttons = NSStackView(views: rows)
+        buttons.orientation = .vertical
         buttons.spacing = 8
         setViews([heading, buttons, tags], in: .center)
+        arrange()
+    }
+
+    /// Two rows of buttons fit where one doesn't.
+    var isNarrow = false { didSet { if isNarrow != oldValue { arrange() } } }
+    private let rows = [NSStackView(), NSStackView()]
+
+    private func arrange() {
+        rows[0].setViews(isNarrow ? [move, status] : [move, status, pin, trash, restore], in: .center)
+        rows[1].setViews(isNarrow ? [pin, trash, restore] : [], in: .center)
+        rows[1].isHidden = !isNarrow
     }
 
     required init?(coder: NSCoder) { fatalError("Built in code") }

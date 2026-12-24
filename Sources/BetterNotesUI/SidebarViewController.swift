@@ -4,7 +4,8 @@ import BetterNotesCore
 final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSTextFieldDelegate {
     var onSelect: (SidebarItem) -> Void = { _ in }
     var onRename: (NotebookPath, String) -> Void = { _, _ in }
-    var onDrop: ([DragItem], SidebarItem) -> Void = { _, _ in }
+    /// Returns whether anything was done.
+    var onDrop: ([DragItem], SidebarItem) -> Bool = { _, _ in false }
     private(set) var selection = SidebarItem.allNotes
 
     private final class Node {
@@ -21,7 +22,6 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     private struct Contents: Equatable {
         var notebooks: Set<NotebookPath>
-        var statuses: Set<NoteStatus>
         var tags: [String]
         var counts: NoteCounts
     }
@@ -62,7 +62,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         outline.dataSource = self
         outline.delegate = self
         outline.registerForDraggedTypes([DragItem.noteType, DragItem.notebookType])
-        outline.setAccessibilityLabel("Notebooks and tags")
+        outline.setAccessibilityLabel("Notebooks, statuses and tags")
         let scroll = NSScrollView()
         scroll.documentView = outline
         scroll.hasVerticalScroller = true
@@ -75,8 +75,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     func show(_ snapshot: LibrarySnapshot) {
         let new = Contents(
-            notebooks: snapshot.notebooks, statuses: snapshot.statuses.subtracting([.none]), tags: snapshot.tags,
-            counts: snapshot.counts)
+            notebooks: snapshot.notebooks, tags: snapshot.tags, counts: snapshot.counts)
         // Rebuilding would end a rename in progress, so wait until it's done.
         waiting = isRenaming ? snapshot : nil
         guard new != contents, !isRenaming else { return }
@@ -98,7 +97,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         }
         // Notebooks are always listed, because that heading has the button for adding one.
         roots = [Node(.item(.allNotes)), Node(.item(.trash)), Node(.heading("Notebooks"), top)]
-            + section("Status", NoteStatus.allCases.filter(new.statuses.contains).map { Node(.item(.status($0))) })
+            + section("Status", NoteStatus.allCases.filter { $0 != .none }.map { Node(.item(.status($0))) })
             + section("Tags", new.tags.map { Node(.item(.tag($0))) })
 
         isUpdating = true
@@ -187,6 +186,13 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     func outlineView(_ outlineView: NSOutlineView, shouldCollapseItem item: Any) -> Bool { (item as! Node).item != nil }
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool { (item as! Node).item != nil }
 
+    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        guard (item as! Node).item != nil else { return nil }
+        let row = SelectionRow()
+        row.inset = NSSize(width: 10, height: 0)
+        return row
+    }
+
     func outlineView(_ outlineView: NSOutlineView, viewFor column: NSTableColumn?, item: Any) -> NSView? {
         let node = item as! Node
         let id = NSUserInterfaceItemIdentifier(
@@ -199,6 +205,9 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         }
         cell.textField?.stringValue = item.name
         cell.imageView?.image = item.image
+        // Set, because the system would turn the selected item blue.
+        cell.textField?.textColor = Theme.ink
+        cell.imageView?.contentTintColor = Theme.support
         cell.show(count: contents?.counts.count(of: item) ?? 0)
         return cell
     }
@@ -232,8 +241,10 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 target: nil, action: #selector(MainWindowController.newNotebook(_:)))
             add.isBordered = false
             add.symbolConfiguration = .init(pointSize: 11, weight: .medium)
-            add.contentTintColor = .secondaryLabelColor
+            add.contentTintColor = Theme.support
             add.toolTip = "New Notebook (⇧⌘N)"
+            add.widthAnchor.constraint(equalToConstant: 22).isActive = true
+            add.heightAnchor.constraint(equalToConstant: 19).isActive = true
             trailing = add
         } else {
             trailing = cell.count
@@ -245,7 +256,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.setContentHuggingPriority(.defaultLow, for: .horizontal)
         NSLayoutConstraint.activate([
-            trailing.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+            // Heading cells are wider than item cells. This puts the button's plus above the counts.
+            trailing.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: id.rawValue == "notebooks" ? -12 : -4),
             trailing.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             label.leadingAnchor.constraint(equalTo: leading, constant: id.rawValue == "item" ? 6 : 2),
             label.trailingAnchor.constraint(equalTo: trailing.leadingAnchor, constant: -6),
@@ -280,6 +292,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         switch (dragged, target) {
         case (.note, .trash), (.notebook, .trash): return .trash
         case (.note(let path), .notebook(let notebook)): return path.notebook == notebook ? nil : target
+        case (.note, .status), (.note, .tag): return target
         case (.note(let path), .allNotes): return path.notebook == .root ? nil : target
         case (.notebook(let path), .notebook(let parent)):
             return path.contains(parent) || path.parent == parent ? nil : target
@@ -294,7 +307,11 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         guard !drops(info, on: item).isEmpty else { return [] }
         // Order is always alphabetical, so drop on things and not between them.
         outline.setDropItem(item, dropChildIndex: NSOutlineViewDropOnItemIndex)
-        return .move
+        // A status or tag is added, and the note stays where it is.
+        switch (item as? Node)?.item {
+        case .status, .tag: return info.draggingSourceOperationMask.contains(.link) ? .link : .move
+        default: return .move
+        }
     }
 
     func outlineView(
@@ -302,8 +319,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     ) -> Bool {
         let drops = drops(info, on: item)
         guard let target = drops.first?.target else { return false }
-        onDrop(drops.map(\.dragged), target)
-        return true
+        return onDrop(drops.map(\.dragged), target)
     }
 
     private func drops(_ info: NSDraggingInfo, on item: Any?) -> [(dragged: DragItem, target: SidebarItem)] {
@@ -319,7 +335,7 @@ private final class SidebarCell: NSTableCellView {
     func show(count number: Int) {
         count.stringValue = number == 0 ? "" : number.formatted()
         count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        count.textColor = .tertiaryLabelColor
+        count.textColor = Theme.support
         count.setAccessibilityLabel(number == 1 ? "1 note" : "\(number) notes")
     }
 }

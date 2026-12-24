@@ -13,7 +13,7 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
     private(set) var notes: [NoteSummary] = []
 
     let table = NoteTable()
-    let empty = EmptyLabel()
+    let empty = EmptyView()
     let searchField = NSSearchField()
     private var isUpdating = false
 
@@ -31,20 +31,22 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        table.backgroundColor = .clear
         searchField.placeholderString = "Search all notes"
         searchField.sendsSearchStringImmediately = true
         searchField.target = self
         searchField.action = #selector(searchChanged(_:))
         searchField.delegate = self
-        view = NSView()
+        view = ColorView(Theme.list)
         searchField.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchField)
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
         NSLayoutConstraint.activate([
             searchField.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 2),
-            searchField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            searchField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            searchField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
+            searchField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
             scroll.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 4),
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -74,9 +76,8 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     func show(
-        _ newNotes: [NoteSummary], selected: [NotePath], emptyMessage: String, refreshesExcerpts: Bool = false
+        _ newNotes: [NoteSummary], selected: [NotePath], refreshesExcerpts: Bool = false
     ) {
-        empty.stringValue = emptyMessage
         empty.isHidden = !newNotes.isEmpty
         let old = notes
         notes = newNotes
@@ -119,6 +120,14 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { notes.count }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let id = NSUserInterfaceItemIdentifier("row")
+        let view = table.makeView(withIdentifier: id, owner: nil) as? SelectionRow ?? SelectionRow()
+        view.identifier = id
+        view.inset = NSSize(width: 10, height: 1)
+        return view
+    }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let cell = table.makeView(withIdentifier: NoteCell.id, owner: nil) as? NoteCell ?? NoteCell()
@@ -165,6 +174,8 @@ final class NoteCell: NSTableCellView {
     private let detail = NSTextField(labelWithString: "")
     private let preview = NSTextField(wrappingLabelWithString: "")
     private let extra = NSTextField(labelWithString: "")
+    private var belowPreview: NSLayoutConstraint!
+    private var belowExtra: NSLayoutConstraint!
     private let pin = NSImageView(image: NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "Pinned")!)
 
     init() {
@@ -174,28 +185,34 @@ final class NoteCell: NSTableCellView {
         title.lineBreakMode = .byTruncatingTail
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         preview.font = .systemFont(ofSize: 12)
-        preview.textColor = .secondaryLabelColor
+        preview.textColor = Theme.support
         preview.maximumNumberOfLines = 2
         preview.lineBreakMode = .byWordWrapping
         preview.cell?.truncatesLastVisibleLine = true
         preview.isSelectable = false
         preview.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detail.font = .systemFont(ofSize: 11)
-        detail.textColor = .tertiaryLabelColor
+        detail.textColor = Theme.support
         extra.font = .systemFont(ofSize: 11)
-        extra.textColor = .tertiaryLabelColor
+        extra.textColor = Theme.support
         extra.lineBreakMode = .byTruncatingTail
         extra.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         pin.contentTintColor = Theme.pin
         pin.symbolConfiguration = .init(pointSize: 9, weight: .regular)
         heading.spacing = 4
         status.symbolConfiguration = .init(pointSize: 11, weight: .regular)
+        // Short notes sit in the middle of the row instead of leaving a gap below.
+        let content = NSLayoutGuide()
+        addLayoutGuide(content)
         for view in [heading, detail, preview, pin, extra] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
+        belowPreview = content.bottomAnchor.constraint(equalTo: preview.bottomAnchor)
+        belowExtra = content.bottomAnchor.constraint(equalTo: extra.bottomAnchor)
         NSLayoutConstraint.activate([
-            heading.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+            content.centerYAnchor.constraint(equalTo: centerYAnchor),
+            heading.topAnchor.constraint(equalTo: content.topAnchor),
             heading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             heading.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -6),
             pin.centerYAnchor.constraint(equalTo: title.centerYAnchor),
@@ -231,6 +248,9 @@ final class NoteCell: NSTableCellView {
             ((note.tasksTotal > 0 ? ["\(note.tasksDone) of \(note.tasksTotal) tasks done"] : []) + note.tags)
                 .joined(separator: ", "))
         extra.isHidden = facts.isEmpty || excerpt != nil
+        belowPreview.isActive = false
+        belowExtra.isActive = false
+        (extra.isHidden ? belowPreview : belowExtra)?.isActive = true
         preview.maximumNumberOfLines = extra.isHidden ? 2 : 1
         let calendar = Calendar.current
         detail.stringValue = calendar.isDateInToday(date)
