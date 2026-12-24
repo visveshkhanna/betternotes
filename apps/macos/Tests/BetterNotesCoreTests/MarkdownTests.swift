@@ -80,16 +80,21 @@ import Testing
         #expect(styled("```code```", .code) == ["```code```"])
     }
 
-    @Test func strangeLinesStayInBoundsAndFast() {
+    @Test func strangeLinesStayInBounds() {
         for text in ["*", "[", "[](", "`", "\\", "#", "- ", "-", "1.", "> ", "|", "~~", "***", "[a](b", "http://", "\n"] {
             for span in MarkdownHighlighter.spans(in: text) { #expect(NSMaxRange(span.range) <= text.utf16.count) }
         }
-        let time = ContinuousClock().measure {
-            for piece in ["[", "*a", "`", "_", "**a ", "[]("] {
-                _ = MarkdownHighlighter.spans(in: String(repeating: piece, count: 9_900 / piece.count))
-            }
+    }
+
+    /// Compares two lengths instead of setting a time limit, so a slow machine doesn't fail it.
+    /// Four times the text takes 4 to 6 times as long, or 16 times if the work is quadratic.
+    @Test(arguments: ["[", "*a", "`", "_", "**a ", "[]("])
+    func longLinesTakeTimeInProportion(piece: String) {
+        func fastest(_ length: Int) -> Duration {
+            let line = String(repeating: piece, count: length / piece.count)
+            return (0..<3).map { _ in ContinuousClock().measure { _ = MarkdownHighlighter.spans(in: line) } }.min()!
         }
-        #expect(time < .seconds(1))
+        #expect(fastest(9_900) < fastest(2_475) * 10)
     }
 
     // MARK: Editing. The selection is written as ‹›, or | when it's empty.
