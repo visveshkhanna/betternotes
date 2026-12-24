@@ -18,6 +18,9 @@ To use another folder, open Settings (⌘,).
 ## Use it
 
 - Press ⌘N for a new note and ⇧⌘F to search. Help (⌘?) lists the other shortcuts.
+- Press ⌘P to go to any note, notebook or tag. Type `>` first to run a command, or `#`
+  to go to a heading. ⌘[ and ⌘] go back and forward.
+- ⌘-click or ⇧-click notes in the list to move, tag, pin or trash several at once.
 - Narrow a search with `tag:travel`, `status:active`, `book:Work`, `title:plan` or
   `body:kyoto`. Use quotes for exact words and `-` to leave something out.
 - Drag notes and notebooks onto the sidebar to move them.

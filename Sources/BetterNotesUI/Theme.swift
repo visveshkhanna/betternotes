@@ -16,6 +16,7 @@ enum Theme {
     static let faint = color(light: 0xA9A498, dark: 0x6F6B62)
     static let link = color(light: 0x1F6F8B, dark: 0x7CC0D6)
     static let codeFill = color(light: 0xF2EFE6, dark: 0x282622)
+    static let selection = color(light: 0xEBE5D6, dark: 0x35322C)
     static let rule = color(light: 0xDAD5C8, dark: 0x45423B)
     static let code = color(light: 0x8A3B12, dark: 0xE3A27C)
 

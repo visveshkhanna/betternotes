@@ -20,6 +20,7 @@ final class LibraryModel {
     private(set) var query = SearchQuery("")
     /// Nil until the first results for a search arrive.
     private(set) var results: [NoteSummary]?
+    var order = ListOrder.edited
     var onChange: () -> Void = {}
     var onResults: () -> Void = {}
 
@@ -30,6 +31,8 @@ final class LibraryModel {
     private var searchArea = NotePath.Area.library
     private var searching: Task<Void, Never>?
     private var indexing: Task<Void, Never>?
+    private var sortedLibrary = SortedNotes()
+    private var sortedTrash = SortedNotes()
     private var requested = 0
     private var finished = 0
     private var running: Task<Void, Never>?
@@ -100,14 +103,15 @@ final class LibraryModel {
         }
     }
 
-    /// Pinned notes first, then the most recently changed.
+    /// The notes in a place, in the chosen order.
     func notes(in item: SidebarItem) -> [NoteSummary] {
-        switch item {
-        case .allNotes: snapshot.library
-        case .notebook(let notebook): snapshot.library.filter { notebook.contains($0.path.notebook) }
-        case .status(let status): snapshot.library.filter { $0.status == status }
-        case .tag(let tag): snapshot.library.filter { $0.tags.contains(tag) }
-        case .trash: snapshot.trash
+        if item == .trash { return sortedTrash.sorted(snapshot.trash, revision: snapshot.revision, by: order) }
+        let library = sortedLibrary.sorted(snapshot.library, revision: snapshot.revision, by: order)
+        return switch item {
+        case .allNotes, .trash: library
+        case .notebook(let notebook): library.filter { notebook.contains($0.path.notebook) }
+        case .status(let status): library.filter { $0.status == status }
+        case .tag(let tag): library.filter { $0.tags.contains(tag) }
         }
     }
 

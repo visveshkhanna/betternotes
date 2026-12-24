@@ -192,6 +192,18 @@ public struct NoteStore: Sendable {
         }
     }
 
+    /// Changes the header of a note that isn't open. If another program writes at the same moment, starts again.
+    public func changeHeader(of path: NotePath, _ change: (inout FrontMatter) -> Void) throws {
+        for _ in 0..<3 {
+            let note = try read(path)
+            var document = NoteDocument(text: note.text)
+            change(&document.header)
+            guard document.text != note.text else { return }
+            if case .saved = try save(document.text, to: path, expecting: note.version.hash) { return }
+        }
+        throw NoteStoreError.conflict
+    }
+
     /// Puts a note back at a path whose file has disappeared. Fails if something is there now.
     public func recreate(_ text: String, at path: NotePath) throws -> FileVersion {
         let file = filePath(path)

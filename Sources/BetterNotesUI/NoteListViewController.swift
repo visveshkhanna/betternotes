@@ -3,10 +3,13 @@ import BetterNotesCore
 
 final class NoteListViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     var onSelect: (NotePath) -> Void = { _ in }
+    var onSelectSeveral: ([NotePath]) -> Void = { _ in }
     var onSearch: (String) -> Void = { _ in }
     /// The part of a note to show while searching. Asked only for rows on screen.
     var excerpt: (NoteSummary) -> NSAttributedString? = { _ in nil }
     var fileURL: (NotePath) -> URL? = { _ in nil }
+    /// Notes sorted by creation date show that date.
+    var showsCreationDate = false
     private(set) var notes: [NoteSummary] = []
 
     let table = NoteTable()
@@ -19,6 +22,7 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
         table.headerView = nil
         table.style = .inset
         table.rowHeight = 74
+        table.allowsMultipleSelection = true
         table.dataSource = self
         table.delegate = self
         table.target = self
@@ -70,7 +74,7 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     func show(
-        _ newNotes: [NoteSummary], selected: NotePath?, emptyMessage: String, refreshesExcerpts: Bool = false
+        _ newNotes: [NoteSummary], selected: [NotePath], emptyMessage: String, refreshesExcerpts: Bool = false
     ) {
         empty.stringValue = emptyMessage
         empty.isHidden = !newNotes.isEmpty
@@ -88,34 +92,37 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
         select(selected)
     }
 
-    /// Highlights a note without reporting it as a choice.
-    func select(_ path: NotePath?) {
+    /// Highlights notes without reporting them as a choice.
+    func select(_ paths: [NotePath]) {
         isUpdating = true
         defer { isUpdating = false }
-        guard let row = notes.firstIndex(where: { $0.path == path }) else { return table.deselectAll(nil) }
-        guard table.selectedRow != row else { return }
-        table.selectRowIndexes([row], byExtendingSelection: false)
-        table.scrollRowToVisible(row)
+        let wanted = Set(paths)
+        let rows = paths.count == 1
+            ? IndexSet(notes.firstIndex { $0.path == paths[0] }.map { [$0] } ?? [])
+            : IndexSet(paths.isEmpty ? [] : notes.indices.filter { wanted.contains(notes[$0].path) })
+        guard table.selectedRowIndexes != rows else { return }
+        table.selectRowIndexes(rows, byExtendingSelection: false)
+        if rows.count == 1 { table.scrollRowToVisible(rows.first!) }
     }
 
     /// Reports the selected note again, so that choosing the open note still jumps to the search match.
     @objc private func openSelected(_ sender: Any?) {
-        guard notes.indices.contains(table.selectedRow) else { return }
+        guard table.selectedRowIndexes.count == 1, notes.indices.contains(table.selectedRow) else { return }
         onSelect(notes[table.selectedRow].path)
     }
 
-    /// The note to show once this one leaves the list.
-    func neighbor(of path: NotePath) -> NotePath? {
-        guard let row = notes.firstIndex(where: { $0.path == path }) else { return nil }
-        if row + 1 < notes.count { return notes[row + 1].path }
-        return row > 0 ? notes[row - 1].path : nil
+    /// The note to show once these leave the list: the one after them, or else the one before.
+    func neighbor(of paths: Set<NotePath>) -> NotePath? {
+        guard let row = notes.firstIndex(where: { paths.contains($0.path) }) else { return nil }
+        let isStaying = { (note: NoteSummary) in !paths.contains(note.path) }
+        return (notes[row...].first(where: isStaying) ?? notes[..<row].last(where: isStaying))?.path
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { notes.count }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let cell = table.makeView(withIdentifier: NoteCell.id, owner: nil) as? NoteCell ?? NoteCell()
-        cell.show(notes[row], excerpt: excerpt(notes[row]))
+        cell.show(notes[row], excerpt: excerpt(notes[row]), date: showsCreationDate ? notes[row].created : notes[row].modified)
         return cell
     }
 
@@ -124,16 +131,18 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        if !isUpdating { openSelected(nil) }
+        guard !isUpdating else { return }
+        let rows = table.selectedRowIndexes
+        if rows.count == 1 { openSelected(nil) } else { onSelectSeveral(rows.map { notes[$0].path }) }
     }
 }
 
 final class NoteTable: NSTableView {
-    /// Right-clicking a note opens it first, so the menu always acts on the note in the editor.
+    /// Right-clicking a note selects it first, so the menu always acts on what is selected.
     override func menu(for event: NSEvent) -> NSMenu? {
         let row = row(at: convert(event.locationInWindow, from: nil))
         guard row >= 0 else { return nil }
-        if row != selectedRow { selectRowIndexes([row], byExtendingSelection: false) }
+        if !selectedRowIndexes.contains(row) { selectRowIndexes([row], byExtendingSelection: false) }
         return super.menu(for: event)
     }
 
@@ -155,6 +164,7 @@ final class NoteCell: NSTableCellView {
     private lazy var heading = NSStackView(views: [status, title])
     private let detail = NSTextField(labelWithString: "")
     private let preview = NSTextField(wrappingLabelWithString: "")
+    private let extra = NSTextField(labelWithString: "")
     private let pin = NSImageView(image: NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "Pinned")!)
 
     init() {
@@ -172,11 +182,15 @@ final class NoteCell: NSTableCellView {
         preview.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detail.font = .systemFont(ofSize: 11)
         detail.textColor = .tertiaryLabelColor
+        extra.font = .systemFont(ofSize: 11)
+        extra.textColor = .tertiaryLabelColor
+        extra.lineBreakMode = .byTruncatingTail
+        extra.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         pin.contentTintColor = Theme.pin
         pin.symbolConfiguration = .init(pointSize: 9, weight: .regular)
         heading.spacing = 4
         status.symbolConfiguration = .init(pointSize: 11, weight: .regular)
-        for view in [heading, detail, preview, pin] {
+        for view in [heading, detail, preview, pin, extra] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -191,12 +205,15 @@ final class NoteCell: NSTableCellView {
             preview.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 3),
             preview.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             preview.trailingAnchor.constraint(equalTo: detail.trailingAnchor),
+            extra.topAnchor.constraint(equalTo: preview.bottomAnchor, constant: 3),
+            extra.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            extra.trailingAnchor.constraint(equalTo: detail.trailingAnchor),
         ])
     }
 
     required init?(coder: NSCoder) { fatalError("Built in code") }
 
-    func show(_ note: NoteSummary, excerpt: NSAttributedString?) {
+    func show(_ note: NoteSummary, excerpt: NSAttributedString?, date: Date) {
         title.stringValue = note.title
         if let excerpt {
             preview.attributedStringValue = excerpt
@@ -206,12 +223,19 @@ final class NoteCell: NSTableCellView {
         pin.isHidden = !note.pinned
         status.isHidden = note.status == .none
         status.image = note.status.image
+        // Tasks and tags take the second line of the preview, except when it shows a search match.
+        var facts = note.tags.map { "#\($0)" }
+        if note.tasksTotal > 0 { facts.insert("✓ \(note.tasksDone)/\(note.tasksTotal)", at: 0) }
+        extra.stringValue = facts.joined(separator: "  ")
+        extra.setAccessibilityLabel(
+            ((note.tasksTotal > 0 ? ["\(note.tasksDone) of \(note.tasksTotal) tasks done"] : []) + note.tags)
+                .joined(separator: ", "))
+        extra.isHidden = facts.isEmpty || excerpt != nil
+        preview.maximumNumberOfLines = extra.isHidden ? 2 : 1
         let calendar = Calendar.current
-        let tasks = note.tasksTotal == 0 ? "" : "\(note.tasksDone)/\(note.tasksTotal) ✓  "
-        detail.setAccessibilityLabel(note.tasksTotal == 0 ? nil : "\(note.tasksDone) of \(note.tasksTotal) tasks done")
-        detail.stringValue = tasks + (calendar.isDateInToday(note.modified)
-            ? note.modified.formatted(date: .omitted, time: .shortened)
-            : note.modified.formatted(calendar.isDate(note.modified, equalTo: .now, toGranularity: .year)
-                ? .dateTime.day().month(.abbreviated) : .dateTime.day().month(.abbreviated).year()))
+        detail.stringValue = calendar.isDateInToday(date)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(calendar.isDate(date, equalTo: .now, toGranularity: .year)
+                ? .dateTime.day().month(.abbreviated) : .dateTime.day().month(.abbreviated).year())
     }
 }

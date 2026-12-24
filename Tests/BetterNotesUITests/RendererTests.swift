@@ -86,4 +86,9 @@ import Testing
     func survivesFragments(_ text: String) {
         _ = render(text)
     }
+
+    @Test func knowsWhereHeadingsStart() {
+        let result = MarkdownRenderer.render("# One\n\ntext\n\n## Two *words*")
+        #expect(result.headings.map { (result.text.string as NSString).substring(from: $0).prefix(3) } == ["One", "Two"])
+    }
 }

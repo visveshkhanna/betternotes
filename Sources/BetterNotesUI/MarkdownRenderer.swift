@@ -9,6 +9,8 @@ struct MarkdownRenderer {
     /// Nobody else touches the text after it's made, so it can move between threads.
     struct Result: @unchecked Sendable {
         let text: NSAttributedString
+        /// Where each heading starts in the text.
+        var headings: [Int] = []
     }
 
     static func render(_ markdown: String) -> Result {
@@ -34,12 +36,13 @@ struct MarkdownRenderer {
 
         // If the two readings of the note disagree about its tasks, a click could tick the wrong one.
         if renderer.tasksSeen != renderer.taskCount { renderer.removeTaskLinks() }
-        return Result(text: renderer.output)
+        return Result(text: renderer.output, headings: renderer.headings)
     }
 
     private let output = NSMutableAttributedString()
     private let taskCount: Int
     private var tasksSeen = 0
+    private var headings: [Int] = []
     private var startedItems = Set<Int>()
     private var quotes: [Int: NSTextBlock] = [:]
 
@@ -52,6 +55,7 @@ struct MarkdownRenderer {
         var nextColumn = 0
     }
     private var table: Table?
+    private var endsWithBox = false
 
     private init(taskCount: Int) { self.taskCount = taskCount }
 
@@ -84,6 +88,7 @@ struct MarkdownRenderer {
             case .header(let heading):
                 size = Theme.scaled([26, 21, 18, 16][min(heading, 4) - 1])
                 traits.insert(.bold)
+                headings.append(output.length)
                 paragraph.paragraphSpacingBefore = output.length == 0 ? 0 : 12
                 paragraph.lineHeightMultiple = 1.1
             case .listItem(let number): if item == nil { item = (number, component.identity) }
@@ -103,6 +108,7 @@ struct MarkdownRenderer {
             }
         }
         paragraph.textBlocks = blocks
+        defer { endsWithBox = !blocks.isEmpty }
 
         var text: NSMutableAttributedString
         if isCode {
@@ -211,6 +217,9 @@ struct MarkdownRenderer {
     private mutating func addCell(_ components: [PresentationIntent.IntentType], _ content: AttributedSubstring) {
         var column = 0, rowID = 0
         var isHeader = false
+        // Tables ignore the space below a box.
+        if table == nil, endsWithBox { addGap() }
+        endsWithBox = false
         for component in components {
             switch component.kind {
             case .tableCell(let index): column = index
@@ -268,6 +277,10 @@ struct MarkdownRenderer {
         guard table != nil else { return }
         finishRow()
         table = nil
+        addGap()
+    }
+
+    private func addGap() {
         let gap = NSMutableParagraphStyle()
         gap.maximumLineHeight = 10
         append(NSMutableAttributedString(), gap)
