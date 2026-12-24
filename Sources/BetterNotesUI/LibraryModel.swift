@@ -46,7 +46,10 @@ final class LibraryModel {
 
     /// Safe to call again, for example after the folder's disk is reconnected.
     func start() {
-        if folder.createIfMissing { try? store.prepareFolder() }
+        if folder.createIfMissing, !FileManager.default.fileExists(atPath: store.root.path) {
+            try? store.prepareFolder()
+            try? store.addSampleNotes()
+        }
         if watcher == nil || problem != nil {
             watcher = FolderWatcher(folder: store.root) { [weak self] change in
                 Task { @MainActor in await self?.apply(change) }
