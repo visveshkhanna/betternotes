@@ -45,6 +45,18 @@ import Testing
         editor.textView.insertText(text, replacementRange: editor.textView.selectedRange())
     }
 
+    /// Clicks an item in the sidebar.
+    func choose(_ item: SidebarItem) {
+        let outline = window.sidebar.outline
+        let before = window.sidebar.selection
+        guard window.sidebar.select(item) else { Issue.record("No \(item) in the sidebar"); return }
+        let row = outline.selectedRow
+        window.sidebar.select(before)
+        outline.selectRowIndexes([row], byExtendingSelection: false)
+    }
+
+    func notebook(_ path: String) -> NotebookPath { NotebookPath(components: path.split(separator: "/").map(String.init))! }
+
     func setTitle(_ title: String) {
         editor.focusTitle()
         editor.titleField.currentEditor()?.insertText(title)
@@ -68,11 +80,11 @@ import Testing
         #expect(window.list.notes.map(\.title) == ["b", "a"])
         #expect(editor.textView.string == "important")
 
-        window.sidebar.outline.selectRowIndexes([1], byExtendingSelection: false)
+        choose(.notebook(NotebookPath(components: ["Work"])!))
         #expect(window.sidebar.selection == .notebook(NotebookPath(components: ["Work"])!))
         #expect(editor.textView.string == "plain")
 
-        window.sidebar.outline.selectRowIndexes([2], byExtendingSelection: false)
+        choose(.trash)
         #expect(editor.textView.string == "old")
         #expect(!editor.textView.isEditable)
     }
@@ -80,7 +92,7 @@ import Testing
     @Test func writesANewNote() async throws {
         try write("x", to: "Work/a.md")
         await window.library.refresh()
-        window.sidebar.outline.selectRowIndexes([1], byExtendingSelection: false)
+        choose(.notebook(NotebookPath(components: ["Work"])!))
 
         window.newNote(nil)
         setTitle("Trip: Kyoto")
@@ -197,7 +209,7 @@ import Testing
         #expect(window.selected == NotePath("b.md"))
 
         await window.library.refresh()
-        window.sidebar.outline.selectRowIndexes([window.sidebar.outline.numberOfRows - 1], byExtendingSelection: false)
+        choose(.trash)
         #expect(editor.banner.text == "This note is in the trash.")
         window.restoreNote(nil)
         #expect(fileNames == ["Work/a.md", "b.md"])
@@ -243,7 +255,7 @@ import Testing
         try write("Nothing here", to: "Other.md")
         try write("---\ntags: [kyoto]\n---\n\nTagged", to: "Work/Tagged.md")
         await window.library.refresh()
-        window.sidebar.outline.selectRowIndexes([1], byExtendingSelection: false)
+        choose(.notebook(NotebookPath(components: ["Travel"])!))
 
         search("kyo")
         #expect(await eventually { Set(window.list.notes.map(\.title)) == ["Trip", "Tagged"] })
@@ -263,7 +275,7 @@ import Testing
         #expect(await eventually { window.list.notes.isEmpty && !window.list.empty.isHidden })
 
         search("")
-        #expect(window.sidebar.outline.selectedRow == 1)
+        #expect(window.sidebar.outline.selectedRow > 0)
         #expect(window.list.notes.count == 1)
     }
 
@@ -274,5 +286,126 @@ import Testing
         type("zebra crossing")
         search("zebr")
         #expect(await eventually { window.list.notes.map(\.title) == ["Plan"] })
+    }
+
+    // MARK: Organising
+
+    func raw(_ name: String) throws -> String { try String(contentsOf: root.appending(path: name), encoding: .utf8) }
+
+    @Test func changesTagsStatusAndPin() async throws {
+        try write("---\nauthor: me  # keep\n---\n\nbody", to: "a.md")
+        try write("other", to: "b.md")
+        await window.library.refresh()
+        window.list.table.selectRowIndexes(
+            [try #require(window.list.notes.firstIndex { $0.title == "a" })], byExtendingSelection: false)
+
+        editor.metadata.status.selectItem(withTitle: "On Hold")
+        editor.metadata.status.sendAction(editor.metadata.status.action, to: editor.metadata.status.target)
+        editor.metadata.pin.performClick(nil)
+        editor.metadata.tags.objectValue = ["#swift", "ideas", "swift", " "]
+        editor.metadata.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification))
+        #expect(try raw("a.md") == "---\nauthor: me  # keep\nstatus: onHold\npinned: true\ntags: [swift, ideas]\n---\n\nbody")
+
+        await window.library.refresh()
+        #expect(window.list.notes.first?.title == "a")
+        choose(.tag("ideas"))
+        #expect(window.list.notes.map(\.title) == ["a"])
+        choose(.status(.onHold))
+        #expect(window.list.notes.map(\.title) == ["a"])
+
+        editor.metadata.tags.objectValue = [String]()
+        editor.metadata.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification))
+        await window.library.refresh()
+        #expect(window.library.snapshot.tags.isEmpty)
+        #expect(try raw("a.md") == "---\nauthor: me  # keep\nstatus: onHold\npinned: true\n---\n\nbody")
+    }
+
+    @Test func aNewNoteTakesTheTagBeingLookedAt() async throws {
+        try write("---\ntags: [travel]\n---\n\nx", to: "a.md")
+        await window.library.refresh()
+        choose(.tag("travel"))
+        window.newNote(nil)
+        #expect(editor.session?.header.tags == ["travel"])
+        await window.library.refresh()
+        #expect(window.list.notes.count == 2)
+    }
+
+    @Test func movesTheOpenNoteWithUnsavedText() async throws {
+        try write("body", to: "Plan.md")
+        try write("already here", to: "Work/Plan.md")
+        await window.library.refresh()
+        choose(.allNotes)
+        window.list.table.selectRowIndexes(
+            [try #require(window.list.notes.firstIndex { $0.path == NotePath("Plan.md") })], byExtendingSelection: false)
+        type("unsaved ")
+        window.drop(.note(NotePath("Plan.md")!), on: .notebook(notebook("Work")))
+        #expect(window.selected == NotePath("Work/Plan 2.md"))
+        #expect(editor.titleField.stringValue == "Plan")
+        #expect(try text("Work/Plan 2.md") == "unsaved body")
+        #expect(try text("Work/Plan.md") == "already here")
+        type("more ")
+        editor.save()
+        #expect(editor.banner.text == nil)
+        #expect(fileNames == ["Work/Plan.md", "Work/Plan 2.md"])
+    }
+
+    @Test func renamesANotebookAroundTheOpenNote() async throws {
+        try write("body", to: "Work/Apps/a.md")
+        try write("x", to: "Home/b.md")
+        await window.library.refresh()
+        choose(.notebook(notebook("Work/Apps")))
+        type("unsaved ")
+        window.sidebar.onRename(notebook("Work"), "Office")
+        #expect(window.selected == NotePath("Office/Apps/a.md"))
+        #expect(try text("Office/Apps/a.md") == "unsaved body")
+        await window.library.refresh()
+        #expect(window.sidebar.selection == .notebook(notebook("Office/Apps")))
+        #expect(window.list.notes.map(\.title) == ["a"])
+        #expect(editor.banner.text == nil)
+
+        // Taken names are refused and nothing moves.
+        #expect(throws: NoteStoreError.nameTaken("Home")) { try store.renameNotebook(notebook("Office"), to: "Home") }
+        #expect(fileNames == ["Office/Apps/a.md", "Home/b.md"])
+    }
+
+    @Test func movesAndTrashesNotebooks() async throws {
+        try write("body", to: "Work/a.md")
+        try write("image", to: "Work/picture.png")
+        try write("x", to: "Home/b.md")
+        await window.library.refresh()
+        choose(.notebook(notebook("Work")))
+        window.drop(.notebook(notebook("Work")), on: .notebook(notebook("Home")))
+        #expect(fileNames == ["Home/Work/a.md", "Home/b.md"])
+        #expect(throws: NoteStoreError.self) { try store.moveNotebook(notebook("Home"), to: notebook("Home/Work")) }
+        await window.library.refresh()
+        window.trash(notebook("Home/Work"))
+        #expect(window.selected == nil)
+        #expect(fileNames == [".trash/Home/Work/a.md", "Home/b.md"])
+        #expect(FileManager.default.fileExists(atPath: root.path + "/.trash/Home/Work/picture.png"))
+        await window.library.refresh()
+        #expect(window.sidebar.selection == .allNotes)
+        #expect(try store.restore(NotePath(area: .trash, "Home/Work/a.md")!) == NotePath("Home/Work/a.md"))
+    }
+
+    @Test func createsANotebookAndStartsNamingIt() async throws {
+        window.window?.orderFront(nil)
+        await window.library.refresh()
+        window.newNotebook(nil)
+        #expect(await eventually { (window.window?.firstResponder as? NSTextView)?.string == "New Notebook" })
+        (window.window?.firstResponder as? NSTextView)?.insertText("Recipes", replacementRange: NSRange(location: 0, length: 12))
+        window.window?.makeFirstResponder(nil)
+        #expect(FileManager.default.fileExists(atPath: root.path + "/Recipes"))
+        #expect(await eventually { window.library.snapshot.notebooks == [notebook("Recipes")] })
+        #expect(await eventually { window.sidebar.select(.notebook(notebook("Recipes"))) })
+        window.window?.orderOut(nil)
+    }
+
+    @Test func theMoveMenuListsNotebooks() async throws {
+        try write("x", to: "Work/Apps/a.md")
+        await window.library.refresh()
+        let menu = NSMenu()
+        window.menuNeedsUpdate(menu)
+        #expect(menu.items.map(\.title) == ["No Notebook", "", "Work", "Apps"])
+        #expect(menu.items.map(\.state) == [.off, .off, .off, .on])
     }
 }

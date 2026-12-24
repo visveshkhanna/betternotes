@@ -6,6 +6,7 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
     var onSearch: (String) -> Void = { _ in }
     /// The part of a note to show while searching. Asked only for rows on screen.
     var excerpt: (NoteSummary) -> NSAttributedString? = { _ in nil }
+    var fileURL: (NotePath) -> URL? = { _ in nil }
     private(set) var notes: [NoteSummary] = []
 
     let table = NoteTable()
@@ -118,12 +119,24 @@ final class NoteListViewController: NSViewController, NSTableViewDataSource, NST
         return cell
     }
 
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        DragItem.note(notes[row].path).pasteboardItem(file: fileURL(notes[row].path))
+    }
+
     func tableViewSelectionDidChange(_ notification: Notification) {
         if !isUpdating { openSelected(nil) }
     }
 }
 
 final class NoteTable: NSTableView {
+    /// Right-clicking a note opens it first, so the menu always acts on the note in the editor.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let row = row(at: convert(event.locationInWindow, from: nil))
+        guard row >= 0 else { return nil }
+        if row != selectedRow { selectRowIndexes([row], byExtendingSelection: false) }
+        return super.menu(for: event)
+    }
+
     override func keyDown(with event: NSEvent) {
         let isDelete = event.specialKey == .delete || event.specialKey == .deleteForward || event.keyCode == 51
         if isDelete, selectedRow >= 0 {
@@ -138,6 +151,8 @@ final class NoteCell: NSTableCellView {
     static let id = NSUserInterfaceItemIdentifier("note")
 
     private let title = NSTextField(labelWithString: "")
+    private let status = NSImageView()
+    private lazy var heading = NSStackView(views: [status, title])
     private let detail = NSTextField(labelWithString: "")
     private let preview = NSTextField(wrappingLabelWithString: "")
     private let pin = NSImageView(image: NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "Pinned")!)
@@ -159,20 +174,22 @@ final class NoteCell: NSTableCellView {
         detail.textColor = .tertiaryLabelColor
         pin.contentTintColor = Theme.pin
         pin.symbolConfiguration = .init(pointSize: 9, weight: .regular)
-        for view in [title, detail, preview, pin] {
+        heading.spacing = 4
+        status.symbolConfiguration = .init(pointSize: 11, weight: .regular)
+        for view in [heading, detail, preview, pin] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
         NSLayoutConstraint.activate([
-            title.topAnchor.constraint(equalTo: topAnchor, constant: 9),
-            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            title.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -6),
+            heading.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+            heading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            heading.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -6),
             pin.centerYAnchor.constraint(equalTo: title.centerYAnchor),
             pin.trailingAnchor.constraint(equalTo: detail.leadingAnchor, constant: -4),
             detail.firstBaselineAnchor.constraint(equalTo: title.firstBaselineAnchor),
             detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            preview.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 3),
-            preview.leadingAnchor.constraint(equalTo: title.leadingAnchor),
+            preview.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 3),
+            preview.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             preview.trailingAnchor.constraint(equalTo: detail.trailingAnchor),
         ])
     }
@@ -187,10 +204,14 @@ final class NoteCell: NSTableCellView {
             preview.stringValue = note.preview.isEmpty ? "No text yet" : note.preview
         }
         pin.isHidden = !note.pinned
+        status.isHidden = note.status == .none
+        status.image = note.status.image
         let calendar = Calendar.current
-        detail.stringValue = calendar.isDateInToday(note.modified)
+        let tasks = note.tasksTotal == 0 ? "" : "\(note.tasksDone)/\(note.tasksTotal) ✓  "
+        detail.setAccessibilityLabel(note.tasksTotal == 0 ? nil : "\(note.tasksDone) of \(note.tasksTotal) tasks done")
+        detail.stringValue = tasks + (calendar.isDateInToday(note.modified)
             ? note.modified.formatted(date: .omitted, time: .shortened)
             : note.modified.formatted(calendar.isDate(note.modified, equalTo: .now, toGranularity: .year)
-                ? .dateTime.day().month(.abbreviated) : .dateTime.day().month(.abbreviated).year())
+                ? .dateTime.day().month(.abbreviated) : .dateTime.day().month(.abbreviated).year()))
     }
 }

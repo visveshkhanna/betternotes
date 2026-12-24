@@ -14,6 +14,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
     let titleField = NSTextField()
     let textView = NoteTextView(usingTextLayoutManager: true)
     let banner = Banner()
+    let metadata = MetadataBar()
     let empty = EmptyLabel("Select a note, or press ⌘N to write one.")
 
     private let store: NoteStore
@@ -65,9 +66,13 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
 
+        metadata.onStatus = { [weak self] status in self?.changeHeader { $0.status = status } }
+        metadata.onPin = { [weak self] in self?.changeHeader { $0.pinned.toggle() } }
+        metadata.onTags = { [weak self] tags in self?.changeHeader { if $0.tags != tags { $0.tags = tags } } }
+
         let page = PageView()
         view = page
-        for subview in [banner, titleField, scroll] {
+        for subview in [banner, titleField, metadata, scroll] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             page.addSubview(subview)
         }
@@ -81,7 +86,11 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
             titleField.topAnchor.constraint(equalTo: banner.bottomAnchor, constant: 18),
             titleLeading,
             titleField.centerXAnchor.constraint(equalTo: page.centerXAnchor),
-            scroll.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: 8),
+            metadata.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: 6),
+            metadata.leadingAnchor.constraint(equalTo: titleField.leadingAnchor),
+            metadata.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
+            metadata.heightAnchor.constraint(equalToConstant: 22),
+            scroll.topAnchor.constraint(equalTo: metadata.bottomAnchor, constant: 8),
             scroll.leadingAnchor.constraint(equalTo: page.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: page.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: page.bottomAnchor),
@@ -167,6 +176,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
     /// An unanswered conflict is settled by keeping both versions.
     func prepareToLeave() -> Bool {
         commitTitle()
+        if metadata.tags.currentEditor() != nil { metadata.onTags(metadata.enteredTags) }
         save()
         if case .conflicted(let disk) = session?.state {
             switch disk {
@@ -191,10 +201,23 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
     func textDidChange(_ notification: Notification) {
         guard session != nil else { return }
         session?.edited()
+        scheduleSave()
+    }
+
+    private func scheduleSave() {
         guard saveTimer == nil, session?.state == .edited else { return }
         saveTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.save() }
         }
+    }
+
+    /// Changes status, pin or tags, and saves at once.
+    func changeHeader(_ change: (inout FrontMatter) -> Void) {
+        guard session?.path.area == .library else { return }
+        session?.changeHeader(change)
+        save()
+        update()
+        onFilesChanged()
     }
 
     func undoManager(for view: NSTextView) -> UndoManager? { undo }
@@ -228,6 +251,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
             onPathChange(nil)
         case nil, .some(.none): break
         }
+        scheduleSave()
         update()
     }
 
@@ -297,13 +321,17 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
         guard self.session?.state == .clean else { return }
         attempt {
             let path = try store.rename(session.path, to: wanted)
-            self.session?.moved(to: path)
-            if case .show(let body) = self.session?.observed(store.diskState(of: path), body: textView.string) {
-                setBody(body)
-            }
-            onPathChange(path)
+            fileMoved(to: path)
         }
         onFilesChanged()
+    }
+
+    /// Follows the open note after the app itself moved or renamed its file.
+    func fileMoved(to path: NotePath) {
+        session?.moved(to: path)
+        if case .show(let body) = session?.observed(store.diskState(of: path), body: textView.string) { setBody(body) }
+        update()
+        onPathChange(path)
     }
 
     // MARK: Display
@@ -313,9 +341,11 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
         empty.isHidden = isOpen
         titleField.isHidden = !isOpen
         scroll.isHidden = !isOpen
+        metadata.isHidden = !isOpen
         let isEditable = session?.path.area == .library
         textView.isEditable = isEditable
         titleField.isEditable = isEditable
+        if let session { metadata.show(session.header, isEditable: isEditable) }
         if let session, titleField.currentEditor() == nil { titleField.stringValue = title(of: session) }
 
         if let saveProblem {

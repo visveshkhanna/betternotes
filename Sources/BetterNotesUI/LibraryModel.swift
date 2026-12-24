@@ -4,6 +4,8 @@ import Foundation
 enum SidebarItem: Hashable {
     case allNotes
     case notebook(NotebookPath)
+    case status(NoteStatus)
+    case tag(String)
     case trash
 }
 
@@ -103,6 +105,8 @@ final class LibraryModel {
         switch item {
         case .allNotes: snapshot.library
         case .notebook(let notebook): snapshot.library.filter { notebook.contains($0.path.notebook) }
+        case .status(let status): snapshot.library.filter { $0.status == status }
+        case .tag(let tag): snapshot.library.filter { $0.tags.contains(tag) }
         case .trash: snapshot.trash
         }
     }

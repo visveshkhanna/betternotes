@@ -14,13 +14,10 @@ public func runBetterNotes() {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: MainWindowController?
 
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        NSApp.mainMenu = makeMainMenu()
-    }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         let window = MainWindowController(library: LibraryModel(folder: .configured), remembersLayout: true)
         self.window = window
+        NSApp.mainMenu = makeMainMenu(moveMenu: window)
         window.showWindow(nil)
         NSApp.activate()
         window.start()

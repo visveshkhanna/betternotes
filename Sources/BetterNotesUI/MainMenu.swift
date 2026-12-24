@@ -1,7 +1,58 @@
 import AppKit
+import BetterNotesCore
 
 @MainActor
-func makeMainMenu() -> NSMenu {
+private func item(
+    _ title: String, _ action: Selector?, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, tag: Int = 0
+) -> NSMenuItem {
+    let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+    item.keyEquivalentModifierMask = modifiers
+    item.tag = tag
+    return item
+}
+
+/// The Note menu's contents, also shown when right-clicking a note.
+@MainActor
+func makeNoteItems(moveMenu: NSMenuDelegate) -> [NSMenuItem] {
+    let status = item("Status", nil)
+    status.submenu = NSMenu()
+    status.submenu?.items = NoteStatus.allCases.enumerated().map { index, value in
+        let choice = item(value.label, #selector(MainWindowController.setStatus(_:)), "\(index)", [.command, .control], tag: index)
+        choice.image = value.image
+        return choice
+    }
+    let move = item("Move to", nil)
+    move.submenu = NSMenu()
+    move.submenu?.delegate = moveMenu
+    return [
+        item("Pin", #selector(MainWindowController.togglePin(_:)), "p", [.command, .control]),
+        status,
+        item("Edit Tags", #selector(MainWindowController.editTags(_:)), "t", [.command, .shift]),
+        move,
+        .separator(),
+        item("Show in Finder", #selector(MainWindowController.showInFinder(_:)), "r", [.command, .shift]),
+        .separator(),
+        // Not ⌘⌫, which deletes to the start of the line while writing.
+        item("Move to Trash", #selector(MainWindowController.trashNote(_:)), "\u{8}", [.command, .shift]),
+        item("Restore from Trash", #selector(MainWindowController.restoreNote(_:))),
+    ]
+}
+
+@MainActor
+func makeSidebarMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.items = [
+        item("New Notebook", #selector(MainWindowController.newNotebook(_:))),
+        item("New Notebook Inside", #selector(MainWindowController.newNotebookInside(_:))),
+        .separator(),
+        item("Rename", #selector(MainWindowController.renameNotebook(_:))),
+        item("Move to Trash…", #selector(MainWindowController.trashNotebook(_:))),
+    ]
+    return menu
+}
+
+@MainActor
+func makeMainMenu(moveMenu: NSMenuDelegate) -> NSMenu {
     let main = NSMenu()
 
     func add(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
@@ -12,15 +63,6 @@ func makeMainMenu() -> NSMenu {
         main.addItem(holder)
         return menu
     }
-    func item(
-        _ title: String, _ action: Selector?, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, tag: Int = 0
-    ) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        item.keyEquivalentModifierMask = modifiers
-        item.tag = tag
-        return item
-    }
-
     _ = add("BetterNotes", [
         item("About BetterNotes", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
         .separator(),
@@ -32,11 +74,11 @@ func makeMainMenu() -> NSMenu {
     ])
     _ = add("File", [
         item("New Note", #selector(MainWindowController.newNote(_:)), "n"),
+        item("New Notebook", #selector(MainWindowController.newNotebook(_:)), "n", [.command, .shift]),
         .separator(),
         item("Save", #selector(MainWindowController.saveNote(_:)), "s"),
         item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
         .separator(),
-        item("Show in Finder", #selector(MainWindowController.showInFinder(_:)), "r", [.command, .shift]),
         item("Empty Trash…", #selector(MainWindowController.emptyTrash(_:))),
     ])
     _ = add("Edit", [
@@ -56,11 +98,7 @@ func makeMainMenu() -> NSMenu {
         .separator(),
         item("Check Spelling While Typing", #selector(NSTextView.toggleContinuousSpellChecking(_:))),
     ])
-    _ = add("Note", [
-        // Not ⌘⌫, which deletes to the start of the line while writing.
-        item("Move to Trash", #selector(MainWindowController.trashNote(_:)), "\u{8}", [.command, .shift]),
-        item("Restore from Trash", #selector(MainWindowController.restoreNote(_:))),
-    ])
+    _ = add("Note", makeNoteItems(moveMenu: moveMenu))
     _ = add("View", [
         item("Show or Hide Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]),
     ])

@@ -1,7 +1,8 @@
 import AppKit
 import BetterNotesCore
 
-final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuItemValidation, NSToolbarItemValidation {
+final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuDelegate, NSMenuItemValidation,
+    NSToolbarItemValidation {
     let library: LibraryModel
     let sidebar = SidebarViewController()
     let list = NoteListViewController()
@@ -23,6 +24,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
         let editorItem = NSSplitViewItem(viewController: editor)
         editorItem.minimumThickness = 360
         split.splitViewItems = [sidebarItem, listItem, editorItem]
+        split.splitViewItems.forEach { $0.titlebarSeparatorStyle = .none }
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1160, height: 740),
@@ -30,6 +32,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
             backing: .buffered, defer: false)
         window.title = "BetterNotes"
         window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.minSize = NSSize(width: 800, height: 420)
@@ -62,6 +66,13 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
             self?.showList()
         }
         editor.onFilesChanged = { [weak library] in Task { await library?.refresh() } }
+        editor.metadata.knownTags = { [weak library] in library?.snapshot.tags ?? [] }
+        list.fileURL = { [weak library] in library?.store.url(for: $0) }
+        list.table.menu = NSMenu()
+        list.table.menu?.items = makeNoteItems(moveMenu: self)
+        sidebar.outline.menu = makeSidebarMenu()
+        sidebar.onRename = { [weak self] in self?.rename($0, to: $1) }
+        sidebar.onDrop = { [weak self] in self?.drop($0, on: $1) }
         editor.findMovedFile = { [weak library] in library?.snapshot.note(withFileNumber: $0)?.path }
     }
 
@@ -72,7 +83,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
     // MARK: Keeping the panes in step
 
     private func libraryChanged() {
-        sidebar.show(library.snapshot.notebooks)
+        sidebar.show(library.snapshot)
         editor.checkFile()
         showList(selectFirst: !hasLoaded)
         hasLoaded = library.hasScanned
@@ -138,10 +149,18 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
         guard editor.prepareToLeave() else { return }
         list.clearSearch()
         if sidebar.selection == .trash { sidebar.select(.allNotes) }
+        // The new note belongs to whatever is being looked at.
         var notebook = NotebookPath.root
-        if case .notebook(let current) = sidebar.selection { notebook = current }
+        var header = FrontMatter()
+        header.created = Date()
+        switch sidebar.selection {
+        case .notebook(let current): notebook = current
+        case .tag(let tag): header.tags = [tag]
+        case .status(let status): header.status = status
+        case .allNotes, .trash: break
+        }
         report {
-            open(try library.store.create(title: "Untitled", in: notebook))
+            open(try library.store.create(title: "Untitled", in: notebook, header: header))
             editor.focusTitle()
         }
     }
@@ -164,6 +183,120 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
             _ = try move(path)
             open(next)
         }
+    }
+
+    @objc func togglePin(_ sender: Any?) { editor.changeHeader { $0.pinned.toggle() } }
+
+    @objc func setStatus(_ sender: NSMenuItem) {
+        editor.changeHeader { $0.status = NoteStatus.allCases[sender.tag] }
+    }
+
+    @objc func editTags(_ sender: Any?) { window?.makeFirstResponder(editor.metadata.tags) }
+
+    @objc func moveNote(_ sender: NSMenuItem) {
+        guard let selected, let notebook = sender.representedObject as? NotebookPath else { return }
+        move(selected, to: notebook)
+    }
+
+    private func move(_ path: NotePath, to notebook: NotebookPath) {
+        let isOpen = path == selected
+        guard editor.prepareToLeave() else { return }
+        report {
+            // Saving may have renamed the open note.
+            let new = try library.store.move(isOpen ? selected ?? path : path, to: notebook)
+            if isOpen { editor.fileMoved(to: new) }
+        }
+    }
+
+    // MARK: Notebooks
+
+    @objc func newNotebook(_ sender: Any?) { createNotebook(in: .root) }
+
+    @objc func newNotebookInside(_ sender: Any?) { createNotebook(in: sidebar.targetNotebook ?? .root) }
+
+    private func createNotebook(in parent: NotebookPath) {
+        report {
+            let notebook = try library.store.createNotebook(named: "New Notebook", in: parent)
+            Task {
+                await library.refresh()
+                sidebar.startRenaming(notebook)
+            }
+        }
+    }
+
+    @objc func renameNotebook(_ sender: Any?) {
+        if let notebook = sidebar.targetNotebook { sidebar.startRenaming(notebook) }
+    }
+
+    private func rename(_ notebook: NotebookPath, to name: String) {
+        relocate(notebook) { try library.store.renameNotebook(notebook, to: name) }
+    }
+
+    private func relocate(_ notebook: NotebookPath, _ work: () throws -> NotebookPath) {
+        guard editor.prepareToLeave() else { return }
+        report {
+            let new = try work()
+            sidebar.moved(notebook, to: new)
+            if let selected, selected.area == .library, notebook.contains(selected.notebook),
+               let path = NotePath(notebook: selected.notebook.following(notebook, to: new), fileName: selected.fileName) {
+                editor.fileMoved(to: path)
+            }
+        }
+    }
+
+    @objc func trashNotebook(_ sender: Any?) {
+        if let notebook = sidebar.targetNotebook { confirmTrash(notebook) }
+    }
+
+    private func confirmTrash(_ notebook: NotebookPath) {
+        let count = library.notes(in: .notebook(notebook)).count
+        guard count > 0, let window else { return trash(notebook) }
+        let alert = NSAlert()
+        alert.messageText = "Move “\(notebook.name)” to the trash?"
+        alert.informativeText = count == 1 ? "The note in it moves too." : "The \(count) notes in it move too."
+        alert.addButton(withTitle: "Move to Trash")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertFirstButtonReturn { self?.trash(notebook) }
+        }
+    }
+
+    func trash(_ notebook: NotebookPath) {
+        guard editor.prepareToLeave() else { return }
+        report {
+            try library.store.moveToTrash(notebook)
+            if let selected, selected.area == .library, notebook.contains(selected.notebook) { open(nil) }
+        }
+    }
+
+    func drop(_ dragged: DragItem, on target: SidebarItem) {
+        switch (dragged, target) {
+        case (.note(let path), .notebook(let notebook)): move(path, to: notebook)
+        case (.note(let path), .allNotes): move(path, to: .root)
+        case (.note(let path), .trash) where path == selected: trashNote(nil)
+        case (.note(let path), .trash): report { _ = try library.store.moveToTrash(path) }
+        case (.notebook(let path), .notebook(let parent)):
+            relocate(path) { try library.store.moveNotebook(path, to: parent) }
+        case (.notebook(let path), .allNotes): relocate(path) { try library.store.moveNotebook(path, to: .root) }
+        case (.notebook(let path), .trash): confirmTrash(path)
+        default: break
+        }
+    }
+
+    /// Fills the "Move to" menu just before it opens.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let notebooks = library.snapshot.notebooks.sorted {
+            $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending
+        }
+        menu.items = ([.root] + notebooks).map { notebook in
+            let item = NSMenuItem(
+                title: notebook == .root ? "No Notebook" : notebook.name, action: #selector(moveNote(_:)), keyEquivalent: "")
+            item.indentationLevel = max(0, notebook.components.count - 1)
+            item.representedObject = notebook
+            item.state = selected?.notebook == notebook ? .on : .off
+            return item
+        }
+        if !notebooks.isEmpty { menu.insertItem(.separator(), at: 1) }
     }
 
     @objc func showInFinder(_ sender: Any?) {
@@ -198,7 +331,11 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
 
     private func isEnabled(_ action: Selector?) -> Bool {
         switch action {
-        case #selector(trashNote(_:)): selected?.area == .library
+        case #selector(trashNote(_:)), #selector(togglePin(_:)), #selector(setStatus(_:)), #selector(editTags(_:)),
+             #selector(moveNote(_:)):
+            selected?.area == .library
+        case #selector(renameNotebook(_:)), #selector(trashNotebook(_:)), #selector(newNotebookInside(_:)):
+            sidebar.targetNotebook != nil
         case #selector(restoreNote(_:)): selected?.area == .trash
         case #selector(showInFinder(_:)): selected != nil
         case #selector(emptyTrash(_:)): library.snapshot.notes.keys.contains { $0.area == .trash }
@@ -206,7 +343,15 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
         }
     }
 
-    func validateMenuItem(_ item: NSMenuItem) -> Bool { isEnabled(item.action) }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let header = editor.session?.header
+        if item.action == #selector(togglePin(_:)) { item.title = header?.pinned == true ? "Unpin" : "Pin" }
+        if item.action == #selector(setStatus(_:)) {
+            item.state = NoteStatus.allCases[item.tag] == header?.status ? .on : .off
+        }
+        return isEnabled(item.action)
+    }
+
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool { isEnabled(item.action) }
 
     // MARK: Toolbar

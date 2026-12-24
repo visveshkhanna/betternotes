@@ -19,6 +19,12 @@ public struct NotebookPath: Hashable, Sendable {
     public func contains(_ other: NotebookPath) -> Bool {
         other.components.starts(with: components)
     }
+
+    /// Where this notebook is after `old` became `new`. Notebooks outside `old` stay put.
+    public func following(_ old: NotebookPath, to new: NotebookPath) -> NotebookPath {
+        guard old.contains(self) else { return self }
+        return NotebookPath(components: new.components + components.dropFirst(old.components.count)) ?? self
+    }
 }
 
 /// A note's identity: its file's place in the notes folder or in the trash.
