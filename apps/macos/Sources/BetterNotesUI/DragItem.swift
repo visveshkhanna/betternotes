@@ -6,8 +6,8 @@ enum DragItem: Equatable {
     case note(NotePath)
     case notebook(NotebookPath)
 
-    static let noteType = NSPasteboard.PasteboardType("local.betternotes.note")
-    static let notebookType = NSPasteboard.PasteboardType("local.betternotes.notebook")
+    static let noteType = NSPasteboard.PasteboardType("dev.visvesh.betternotes.note")
+    static let notebookType = NSPasteboard.PasteboardType("dev.visvesh.betternotes.notebook")
 
     /// With a file, the note can also be dropped into Finder or another app.
     func pasteboardItem(file: URL? = nil) -> NSPasteboardItem {
