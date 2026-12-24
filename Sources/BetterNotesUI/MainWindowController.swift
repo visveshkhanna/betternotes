@@ -18,9 +18,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
         sidebarItem.minimumThickness = 160
         sidebarItem.maximumThickness = 320
         let listItem = NSSplitViewItem(contentListWithViewController: list)
-        listItem.minimumThickness = 220
+        listItem.minimumThickness = 270
         listItem.maximumThickness = 420
-        listItem.preferredThicknessFraction = 0.25
         let editorItem = NSSplitViewItem(viewController: editor)
         editorItem.minimumThickness = 360
         split.splitViewItems = [sidebarItem, listItem, editorItem]
@@ -33,7 +32,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.minSize = NSSize(width: 760, height: 420)
+        window.minSize = NSSize(width: 800, height: 420)
         window.contentViewController = split
         window.setContentSize(NSSize(width: 1160, height: 740))
         window.center()
