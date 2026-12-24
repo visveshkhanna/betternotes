@@ -171,6 +171,14 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextFi
             / Double(length)
     }
 
+    /// Redraws everything after the text size changed.
+    func textSizeChanged() {
+        guard let storage = textView.textStorage else { return }
+        storage.setAttributes(Theme.bodyAttributes, range: NSRange(location: 0, length: storage.length))
+        textView.typingAttributes = Theme.bodyAttributes
+        if preview != nil { renderPreview() }
+    }
+
     private func renderPreview(then finished: @escaping () -> Void = {}) {
         previewTimer?.invalidate()
         previewTimer = nil

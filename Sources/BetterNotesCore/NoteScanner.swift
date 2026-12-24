@@ -111,11 +111,12 @@ public actor NoteScanner {
             batch.forEach { indexed[$0.0.path] = $0.0.signature }
             return true
         } catch {
-            // Probably damaged. Drop it, and rebuild from the files on the next change.
             self.index = nil
+            guard (error as? DatabaseError)?.isDamage == true else { return false }
+            // Drop it and rebuild from the files, starting with the next call.
             indexed = [:]
             NoteIndex.delete(indexFile)
-            return false
+            return true
         }
     }
 

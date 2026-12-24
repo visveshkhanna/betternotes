@@ -116,18 +116,30 @@ Edit tags, status and pinned. Create, rename, move and delete notebooks. Drag no
 between notebooks. Task progress in the list.
 **Done when:** every change survives a restart and unknown header fields are untouched.
 
+Result: done. Statuses and tags in use are also listed in the sidebar.
+
 ### 4. Markdown editor
 Highlighting, list continuation, checkbox toggling, formatting shortcuts, find.
 **Done when:** on a 2 MB note, 99% of keystrokes take under 16 ms, including
 highlighting; long code blocks stay correct while editing.
+
+Result on a 2 MB note: 99% of keystrokes took about 3 ms, and the slowest, which turned
+the whole note into code, 10 ms. Paragraphs are styled only when they are drawn.
 
 ### 5. Preview
 Headings, lists, tables, code, links and checkboxes, in native text.
 **Done when:** a sample covering each feature renders correctly and preview memory is
 released after closing it.
 
+Result: done. Memory rose to 172 MB while flicking through 20 previews and fell to 65 MB
+within 5 s of closing it. Rendering runs in the background: 19 ms for a 20 KB note, about
+1 s for 2 MB. Images show as a text label until step 8.
+
 ### 6. Version 1
 Settings, icon, install step, and speed and memory checks with 10,000 notes.
+
+Result: the list is on screen about 0.25 s after launch, or about 1 s the very first time.
+Memory is 43 MB at rest and 55–60 MB in use. Idle CPU is 0.1%. The app is 1.5 MB.
 
 ### After version 1
 7. MCP server for Claude Code and Codex: search, read, create, safe edits.
@@ -142,6 +154,9 @@ Not planned: accounts, billing, plugin marketplace, custom encryption.
   conflict appeared are lost.
 - The app isn't signed with an Apple developer certificate. macOS may ask again for
   access to Documents after an update.
+- If a notebook is trashed when the trash already has one of that name, it gets a number.
+  Notes restored from it go back to a notebook with that numbered name.
+- Folders that are links to other folders are ignored.
 - Search splits text into words, so languages without spaces between words, such as
   Chinese, will need another index setting.
 - A program that keeps a note open and writes to it slowly can still write after a

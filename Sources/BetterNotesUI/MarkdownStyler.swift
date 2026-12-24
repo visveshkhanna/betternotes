@@ -49,7 +49,7 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextContentStorageDelega
             func color(_ color: NSColor) { result.addAttribute(.foregroundColor, value: color, range: range) }
             switch span.style {
             case .heading(let level):
-                let size: CGFloat = [24, 20, 17][safe: level - 1] ?? Theme.bodySize
+                let size = Theme.scaled([24, 20, 17][safe: level - 1] ?? 15)
                 result.addAttribute(.font, value: Fonts.font(size: size, traits: .bold), range: range)
             case .strong: Fonts.add(.bold, to: result, range)
             case .emphasis: Fonts.add(.italic, to: result, range)
